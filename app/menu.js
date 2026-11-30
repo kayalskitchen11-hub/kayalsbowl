@@ -1,9 +1,9 @@
 export const fruits = [
-  { id: 'mango', name: 'Mango', icon: '🥭', color: '#f8dda1', x: '52%', y: '49%', rotation: -12 },
-  { id: 'strawberry', name: 'Strawberry', icon: '🍓', color: '#f8d4cb', x: '35%', y: '54%', rotation: -20 },
-  { id: 'kiwi', name: 'Kiwi', icon: '🥝', color: '#dce7b4', x: '66%', y: '53%', rotation: 23 },
-  { id: 'pineapple', name: 'Pineapple', icon: '🍍', color: '#f6e5af', x: '42%', y: '40%', rotation: -20 },
-  { id: 'blueberry', name: 'Blueberry', icon: '🫐', color: '#e1dbef', x: '60%', y: '41%', rotation: 16 },
+  { id: 'mango', name: 'Mango', color: '#f8dda1' },
+  { id: 'strawberry', name: 'Strawberry', color: '#f8d4cb' },
+  { id: 'kiwi', name: 'Kiwi', color: '#dce7b4' },
+  { id: 'pineapple', name: 'Pineapple', color: '#f6e5af' },
+  { id: 'blueberry', name: 'Blueberry', color: '#e1dbef' },
 ];
 
 export const plans = {
