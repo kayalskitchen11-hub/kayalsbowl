@@ -5,13 +5,14 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 ## Connect Supabase
 
 1. In Supabase, create or select a project. Enable email/password sign-in and create a **confirmed** owner user under Authentication → Users. Copy that user's ID and email. The dashboard checks both against the confirmed account during sign-in and every orders request.
-2. Link the Supabase CLI to your project, apply the migration and deploy the function from the repository root.
+2. From the repository root, run the Supabase CLI through `npx` if you installed it with npm. Sign in, link your project, then apply the migration and deploy the function.
 
    ```sh
-   supabase login
-   supabase link --project-ref YOUR_PROJECT_REF
-   supabase db push
-   supabase functions deploy kayalsbowl --no-verify-jwt
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase db push --remote --dry-run
+   npx supabase db push --remote
+   npx supabase functions deploy kayalsbowl --no-verify-jwt --use-api
    ```
 
    Checkout accepts guest orders, the dashboard verifies owner access with Supabase Auth, and the Razorpay callback verifies its signature. The checkout table has Row Level Security enabled and no browser read or write grants.
