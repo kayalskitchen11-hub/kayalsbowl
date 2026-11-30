@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import { Calendar03Icon, Logout01Icon, PackageOpenIcon, RefreshIcon, Store01Icon } from '@hugeicons/core-free-icons';
 import Brand from '../brand';
 import { commerceConfigured, loadDashboard, signInOwner } from '../commerce';
 import { fruits, plans } from '../menu';
-import SpotlightCard from './react-bits/SpotlightCard';
+import DashboardOverview, { DashboardCard, DashboardIcon } from './overview';
 
 const statusLabels = {
   paid: 'Paid',
@@ -12,22 +13,9 @@ const statusLabels = {
   setup_failed: 'Setup failed',
   creating: 'Preparing',
 };
-const initialFilter = { status: 'all', page: 1 };
+const initialFilter = { status: 'all', page: 1, days: 30 };
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
-
-function DashboardCard({ className, ...props }) {
-  return <SpotlightCard
-    className={`dashboard-card ${className}`}
-    theme="light"
-    spotlightColor="#91a755"
-    intensity={0.32}
-    borderGlow={0.38}
-    proximity={0}
-    flare={false}
-    {...props}
-  />;
-}
 
 function OrderTable({ orders }) {
   return (
@@ -65,6 +53,7 @@ export default function Dashboard() {
   const [token, setToken] = useState('');
   const [result, setResult] = useState(null);
   const [filter, setFilter] = useState(initialFilter);
+  const [view, setView] = useState('overview');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -72,6 +61,7 @@ export default function Dashboard() {
     setToken('');
     setResult(null);
     setFilter(initialFilter);
+    setView('overview');
     setError('');
   }
 
@@ -84,7 +74,7 @@ export default function Dashboard() {
     setLoading(true);
     try {
       const session = await signInOwner(fields.get('email').trim(), fields.get('password'));
-      const dashboard = await loadDashboard(session, 'all', 1);
+      const dashboard = await loadDashboard(session, initialFilter);
       setToken(session);
       setResult(dashboard);
     } catch (cause) {
@@ -95,14 +85,13 @@ export default function Dashboard() {
     }
   }
 
-  async function updateOrders(next) {
+  async function refreshDashboard(next) {
     if (loading) return;
     setError('');
     setLoading(true);
     try {
-      const dashboard = await loadDashboard(token, next.status, next.page);
+      setResult(await loadDashboard(token, next));
       setFilter(next);
-      setResult(dashboard);
     } catch (cause) {
       if (cause.status === 401 || cause.status === 403) signOut();
       setError(cause.message);
@@ -113,67 +102,98 @@ export default function Dashboard() {
 
   const pageCount = result && Math.max(1, Math.ceil(result.count / result.pageSize));
   return (
-    <>
-      <header className="site-header">
-        <div className="container dashboard-header">
+    <div className="dashboard-shell">
+      <div className="dashboard-frame">
+        <header className="dashboard-header">
           <Brand href="/" />
+          {token && (
+            <nav className="dashboard-nav" aria-label="Dashboard views">
+              <button type="button" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>Overview</button>
+              <button type="button" aria-pressed={view === 'orders'} onClick={() => setView('orders')}>Orders</button>
+              <a href="/"><DashboardIcon icon={Store01Icon} size={16} /> Storefront</a>
+            </nav>
+          )}
           {token
-            ? <button className="button button-outline button-small" type="button" onClick={signOut} disabled={loading}>Sign out</button>
-            : <a className="text-link" href="/">Back to menu</a>}
-        </div>
-      </header>
-      <main className="container dashboard-page">
-        <h1>Owner <em>dashboard.</em></h1>
-        {!token ? (
-          <DashboardCard className="dashboard-login" role="region" aria-labelledby="owner-signin">
-            <h2 id="owner-signin">Owner sign-in</h2>
-            <p>{commerceConfigured ? 'Sign in with your kayalsbowl owner account.' : 'Owner sign-in is awaiting setup.'}</p>
-            <form onSubmit={signIn}>
-              <fieldset className="customer-fields" disabled={loading || !commerceConfigured}>
-                <label htmlFor="owner-email">Email address</label>
-                <input id="owner-email" name="email" type="email" autoComplete="username" required />
-                <label htmlFor="owner-password">Password</label>
-                <input id="owner-password" name="password" type="password" autoComplete="current-password" required />
-              </fieldset>
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="button button-primary form-submit" type="submit" disabled={loading || !commerceConfigured}>{loading ? 'Signing in…' : 'Sign in'}</button>
-            </form>
-          </DashboardCard>
-        ) : (
-          <>
-            <section className="dashboard-metrics" aria-label="Order summary">
-              <DashboardCard className="dashboard-metric"><dl><dt>Total orders</dt><dd>{result.summary.total}</dd></dl></DashboardCard>
-              <DashboardCard className="dashboard-metric"><dl><dt>Awaiting payment</dt><dd>{result.summary.pending}</dd></dl></DashboardCard>
-              <DashboardCard className="dashboard-metric"><dl><dt>Paid orders</dt><dd>{result.summary.paid}</dd></dl></DashboardCard>
-              <DashboardCard className="dashboard-metric"><dl><dt>Captured payments</dt><dd>{money.format(result.summary.captured_paise / 100)}</dd></dl></DashboardCard>
-            </section>
-            <DashboardCard className="dashboard-orders" role="region" aria-labelledby="dashboard-orders-title" aria-busy={loading}>
-              <div className="dashboard-order-header">
-                <h2 id="dashboard-orders-title">Orders</h2>
-                <div className="dashboard-filters">
-                  <label htmlFor="order-status">Payment status</label>
-                  <div className="select-wrap">
-                    <select id="order-status" value={filter.status} onChange={event => updateOrders({ status: event.target.value, page: 1 })} disabled={loading}>
-                      <option value="all">All statuses</option>
-                      {Object.entries(statusLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                    </select>
-                  </div>
-                  <button className="button button-outline button-small" type="button" onClick={() => updateOrders(filter)} disabled={loading}>Refresh</button>
+            ? <button className="dashboard-action dashboard-signout" type="button" onClick={signOut} disabled={loading}>
+                <DashboardIcon icon={Logout01Icon} size={18} /> Sign out
+              </button>
+            : <a className="dashboard-action" href="/"><DashboardIcon icon={Store01Icon} size={18} /> Storefront</a>}
+        </header>
+        <main className="dashboard-page">
+          {!token ? (
+            <>
+              <h1>Owner dashboard</h1>
+              <DashboardCard className="dashboard-login" role="region" aria-labelledby="owner-signin">
+                <h2 id="owner-signin">Owner sign-in</h2>
+                <p>{commerceConfigured ? 'Sign in with your kayalsbowl owner account.' : 'Owner sign-in is awaiting setup.'}</p>
+                <form onSubmit={signIn}>
+                  <fieldset className="customer-fields" disabled={loading || !commerceConfigured}>
+                    <label htmlFor="owner-email">Email address</label>
+                    <input id="owner-email" name="email" type="email" autoComplete="username" required />
+                    <label htmlFor="owner-password">Password</label>
+                    <input id="owner-password" name="password" type="password" autoComplete="current-password" required />
+                  </fieldset>
+                  {error && <p className="form-error" role="alert">{error}</p>}
+                  <button className="dashboard-action dashboard-action-primary form-submit" type="submit" disabled={loading || !commerceConfigured}>{loading ? 'Signing in…' : 'Sign in'}</button>
+                </form>
+              </DashboardCard>
+            </>
+          ) : (
+            <div aria-busy={loading}>
+              <div className="dashboard-page-heading">
+                <h1>{view === 'overview' ? 'Sales overview' : 'Orders'}</h1>
+                <div className="dashboard-toolbar">
+                  {view === 'overview' && (
+                    <div className="dashboard-period">
+                      <DashboardIcon icon={Calendar03Icon} size={18} />
+                      <select aria-label="Analytics period" value={filter.days} disabled={loading}
+                        onChange={event => refreshDashboard({ ...filter, days: Number(event.target.value) })}>
+                        <option value={7}>Last 7 days</option>
+                        <option value={30}>Last 30 days</option>
+                        <option value={90}>Last 90 days</option>
+                      </select>
+                    </div>
+                  )}
+                  <button className="dashboard-action dashboard-action-primary" type="button" onClick={() => refreshDashboard(filter)} disabled={loading}>
+                    <DashboardIcon icon={RefreshIcon} size={18} /> {loading ? 'Refreshing…' : 'Refresh'}
+                  </button>
                 </div>
               </div>
-              {error && <p className="form-error" role="alert">{error}</p>}
-              {result.orders.length ? <OrderTable orders={result.orders} /> : <p className="dashboard-empty">No orders match this view.</p>}
-              {pageCount > 1 && (
-                <div className="dashboard-pages">
-                  <button className="button button-outline button-small" type="button" disabled={loading || filter.page <= 1} onClick={() => updateOrders({ ...filter, page: filter.page - 1 })}>Previous</button>
-                  <span>Page {filter.page} of {pageCount}</span>
-                  <button className="button button-outline button-small" type="button" disabled={loading || filter.page >= pageCount} onClick={() => updateOrders({ ...filter, page: filter.page + 1 })}>Next</button>
-                </div>
+              {error && <p className="dashboard-error" role="alert">{error}</p>}
+              {view === 'overview' ? <DashboardOverview summary={result.summary} /> : (
+                <DashboardCard className="dashboard-orders" role="region" aria-labelledby="dashboard-orders-title">
+                  <div className="dashboard-order-header">
+                    <h2 id="dashboard-orders-title">Order history</h2>
+                    <div className="dashboard-filters">
+                      <label htmlFor="order-status">Payment status</label>
+                      <div className="select-wrap">
+                        <select id="order-status" value={filter.status} onChange={event => refreshDashboard({ ...filter, status: event.target.value, page: 1 })} disabled={loading}>
+                          <option value="all">All statuses</option>
+                          {Object.entries(statusLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  {result.orders.length ? <OrderTable orders={result.orders} /> : (
+                    <div className="dashboard-empty">
+                      <DashboardIcon icon={PackageOpenIcon} size={30} />
+                      <strong>{filter.status === 'all' ? 'No orders yet' : 'No matching orders'}</strong>
+                      <p>{filter.status === 'all' ? 'New checkout orders will appear here.' : 'Choose another payment status to see other orders.'}</p>
+                    </div>
+                  )}
+                  {pageCount > 1 && (
+                    <div className="dashboard-pages">
+                      <button className="dashboard-action" type="button" disabled={loading || filter.page <= 1} onClick={() => refreshDashboard({ ...filter, page: filter.page - 1 })}>Previous</button>
+                      <span>Page {filter.page} of {pageCount}</span>
+                      <button className="dashboard-action" type="button" disabled={loading || filter.page >= pageCount} onClick={() => refreshDashboard({ ...filter, page: filter.page + 1 })}>Next</button>
+                    </div>
+                  )}
+                </DashboardCard>
               )}
-            </DashboardCard>
-          </>
-        )}
-      </main>
-    </>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }

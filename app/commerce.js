@@ -33,8 +33,8 @@ async function request(path, { token, body } = {}) {
 
 export const createCheckout = body => request('/functions/v1/kayalsbowl/checkout', { body });
 export const verifyCheckout = body => request('/functions/v1/kayalsbowl/verify', { body });
-export const loadDashboard = (token, status, page) =>
-  request(`/functions/v1/kayalsbowl/dashboard?${new URLSearchParams({ status, page })}`, { token });
+export const loadDashboard = (token, { status, page, days }) =>
+  request(`/functions/v1/kayalsbowl/dashboard?${new URLSearchParams({ status, page, days })}`, { token });
 
 export async function signInOwner(email, password) {
   const result = await request('/functions/v1/kayalsbowl/owner-login', {

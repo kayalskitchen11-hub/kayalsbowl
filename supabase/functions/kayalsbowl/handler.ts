@@ -20,7 +20,13 @@ type Schema = {
   public: {
     Tables: { checkout_orders: { Row: OrderRow; Insert: Draft; Update: Partial<OrderRow>; Relationships: [] } };
     Views: Record<never, never>;
-    Functions: { checkout_dashboard_summary: { Args: Record<never, never>; Returns: Record<string, number> } };
+    Functions: {
+      checkout_dashboard_summary: { Args: Record<never, never>; Returns: Record<string, number> };
+      checkout_dashboard_analytics: {
+        Args: { period_days: number };
+        Returns: Record<string, unknown>;
+      };
+    };
   };
 };
 type Database = ReturnType<typeof createClient<Schema>>;
@@ -237,6 +243,9 @@ async function dashboard(request: Request, url: URL) {
 
   const page = Number(url.searchParams.get('page') ?? '1');
   const status = url.searchParams.get('status') ?? 'all';
+  const range = url.searchParams.get('days');
+  const days = Number(range);
+  if (range !== null && ![7, 30, 90].includes(days)) throw new RequestError(400, 'Invalid analytics period.');
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || (status !== 'all' && !dashboardStatuses.includes(status))) {
     throw new RequestError(400, 'Invalid dashboard filters.');
   }
@@ -245,7 +254,10 @@ async function dashboard(request: Request, url: URL) {
     .select('id, created_at, customer_name, email, phone, delivery_address, product, frequency, fruits, amount_paise, status, razorpay_payment_id', { count: 'exact' })
     .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + pageSize - 1);
   if (status !== 'all') query = query.eq('status', status);
-  const [results, summary] = await Promise.all([query, db.rpc('checkout_dashboard_summary')]);
+  const analytics = range === null
+    ? db.rpc('checkout_dashboard_summary')
+    : db.rpc('checkout_dashboard_analytics', { period_days: days });
+  const [results, summary] = await Promise.all([query, analytics]);
   ensureDatabase(results.error);
   ensureDatabase(summary.error);
   return { orders: results.data ?? [], count: results.count ?? 0, pageSize, summary: summary.data };
