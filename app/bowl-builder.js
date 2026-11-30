@@ -2,14 +2,15 @@
 
 import { useState } from 'react';
 import FruitDrop from './fruit-drop';
+import SpringCheck from './react-bits/SpringCheck';
 import { fruits, plans, priceLabel } from './menu';
 
 export default function BowlBuilder({ selection, setSelection, onContinue }) {
   const [additions, setAdditions] = useState([]);
   const selectedFruits = fruits.filter(fruit => selection.includes(fruit.id));
 
-  function toggleFruit(fruitId) {
-    if (selection.includes(fruitId)) {
+  function toggleFruit(fruitId, checked) {
+    if (!checked) {
       setAdditions(current => current.filter(id => id !== fruitId));
       setSelection(current => current.filter(id => id !== fruitId));
     } else {
@@ -49,13 +50,28 @@ export default function BowlBuilder({ selection, setSelection, onContinue }) {
             {fruits.map(fruit => {
               const selected = selection.includes(fruit.id);
               return (
-                <button key={fruit.id} type="button" className="fruit-option" aria-pressed={selected} onClick={() => toggleFruit(fruit.id)}>
-                  <span className="fruit-thumbnail" style={{ background: fruit.color }}>
-                    <img src={`/assets/builder/${fruit.id}.webp`} alt="" loading="lazy" />
-                  </span>
-                  <span>{fruit.name}</span>
-                  <span className="fruit-toggle" aria-hidden="true">{selected ? '✓' : '+'}</span>
-                </button>
+                <SpringCheck
+                  key={fruit.id}
+                  className="fruit-option"
+                  checked={selected}
+                  onChange={checked => toggleFruit(fruit.id, checked)}
+                  ariaLabel={fruit.name}
+                  boxSize={20}
+                  boxRadius={6}
+                  color="#203d2b"
+                  fillColor="#53672f"
+                  checkColor="#fffdf4"
+                  strike="none"
+                  doneOpacity={1}
+                  label={(
+                    <span className="fruit-option-label">
+                      <span className="fruit-thumbnail" style={{ background: fruit.color }}>
+                        <img src={`/assets/builder/${fruit.id}.webp`} alt="" loading="lazy" />
+                      </span>
+                      <span>{fruit.name}</span>
+                    </span>
+                  )}
+                />
               );
             })}
           </div>

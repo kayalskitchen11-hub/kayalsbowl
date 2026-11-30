@@ -265,16 +265,21 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .fruit-controls { min-width: 0; align-self: center; }
 .fruit-controls h3 { margin-bottom: 15px; font-size: 1.6rem; letter-spacing: -.045em; }
 .fruit-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.fruit-option {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; text-align: start; gap: 6px;
+.spring-check.fruit-option {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-align: start; gap: 6px;
   width: 100%; min-height: 48px; padding: 5px 9px 5px 6px;
   border-radius: 12px; border: 1px solid var(--line); background: var(--cream);
   font-size: .875rem; font-weight: 700;
 }
-.fruit-option:hover, .fruit-option[aria-pressed="true"] { background: #eff2db; border-color: #8c9e6d; }
-.fruit-thumbnail { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; padding: 4px; }
+.spring-check.fruit-option:hover, .spring-check.fruit-option[aria-checked="true"] { background: #eff2db; border-color: #8c9e6d; }
+.spring-check.fruit-option:focus-visible { outline: 2px solid #a64d24; outline-offset: 4px; }
+.spring-check.fruit-option:focus-visible .spring-check__press { outline: none; }
+.fruit-option .spring-check__label { grid-area: 1 / 1; min-width: 0; }
+.fruit-option .spring-check__word { display: block; }
+.fruit-option .spring-check__press { grid-area: 1 / 2; }
+.fruit-option-label { display: flex; align-items: center; gap: 6px; }
+.fruit-thumbnail { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 8px; padding: 4px; }
 .fruit-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
-.fruit-toggle { font-size: 1.1rem; text-align: center; width: 14px; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 11px 20px; margin-top: 16px; }
 
 .pricing { padding-bottom: 32px; }
@@ -310,7 +315,9 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 
 @media (max-width: 900px) {
   .header-inner nav { gap: 18px; }
-  .fruit-option { gap: 4px; padding-inline: 4px; }
+  .spring-check.fruit-option { gap: 4px; padding-inline: 4px; }
+  .fruit-option-label { gap: 4px; }
+  .fruit-option .spring-check__press { width: 16px; height: 16px; }
   .fruit-thumbnail { width: 28px; height: 28px; padding: 3px; }
 }
 @media (max-width: 720px) {
@@ -320,9 +327,9 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
   .pricing { padding-bottom: 15px; }
 }
 @media (max-width: 380px) {
-  .fruit-option { position: relative; grid-template-columns: auto minmax(0, 1fr); }
+  .spring-check.fruit-option { position: relative; grid-template-columns: minmax(0, 1fr); }
   .fruit-thumbnail { width: 23px; height: 23px; padding: 2px; }
-  .fruit-toggle { position: absolute; top: 0; right: 4px; width: auto; font-size: .6875rem; line-height: 1; }
+  .fruit-option .spring-check__press { position: absolute; top: 2px; right: 4px; width: 12px; height: 12px; border-radius: 4px; }
 }
 
 .dashboard-header {
