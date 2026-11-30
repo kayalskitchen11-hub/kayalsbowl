@@ -1,0 +1,255 @@
+import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { RequestError, isOrderId, isPaymentId, validateCheckout, validateProof, verifyHmac } from './validation.ts';
+
+const currency = 'INR';
+const pageSize = 25;
+const maxBodyLength = 65536;
+const dashboardStatuses = ['pending', 'paid', 'setup_failed', 'creating'];
+const orders = 'checkout_orders';
+type Draft = ReturnType<typeof validateCheckout>;
+type OrderRow = Draft & {
+  created_at: string;
+  paid_at: string | null;
+  status: string;
+  currency: string;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
+};
+type Order = Pick<OrderRow, 'id' | 'status' | 'amount_paise' | 'currency' | 'razorpay_order_id' | 'razorpay_payment_id'>;
+type Schema = {
+  public: {
+    Tables: { checkout_orders: { Row: OrderRow; Insert: Draft; Update: Partial<OrderRow>; Relationships: [] } };
+    Views: Record<never, never>;
+    Functions: { checkout_dashboard_summary: { Args: Record<never, never>; Returns: Record<string, number> } };
+  };
+};
+type Database = ReturnType<typeof createClient<Schema>>;
+type Payment = { id: string; order_id: string; status: string; currency: string; amount: number };
+
+function secret(name: string) {
+  const value = Deno.env.get(name);
+  if (!value) throw new RequestError(503, 'This service is not configured yet.');
+  return value;
+}
+
+function client(): Database {
+  return createClient<Schema>(secret('SUPABASE_URL'), secret('SUPABASE_SERVICE_ROLE_KEY'), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function ensureDatabase(error: unknown) {
+  if (error) throw new RequestError(503, 'Orders are temporarily unavailable. Please try again.');
+}
+
+async function readBody(request: Request) {
+  if (Number(request.headers.get('content-length')) > maxBodyLength) {
+    throw new RequestError(413, 'This request is too large.');
+  }
+  const body = await request.text();
+  if (body.length > maxBodyLength) throw new RequestError(413, 'This request is too large.');
+  return body;
+}
+
+function parseBody(rawBody: string): Record<string, unknown> {
+  try {
+    const body = JSON.parse(rawBody);
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch {
+    // Respond with the same validation error for malformed JSON.
+  }
+  throw new RequestError(400, 'Invalid request.');
+}
+
+async function razorpayRequest<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+  const key = secret('RAZORPAY_KEY_ID');
+  const password = secret('RAZORPAY_KEY_SECRET');
+  try {
+    const response = await fetch(`https://api.razorpay.com/v1/${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Basic ${btoa(`${key}:${password}`)}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(12000),
+    });
+    if (response.ok) return await response.json();
+  } catch {
+    // The caller can retry without treating an unavailable provider as a paid order.
+  }
+  throw new RequestError(502, 'Razorpay is temporarily unavailable. Please try again.');
+}
+
+function checkoutResponse(order: Order, key: string) {
+  return { checkoutId: order.id, orderId: order.razorpay_order_id, amount: order.amount_paise,
+    currency: order.currency, status: order.status, key };
+}
+
+async function startCheckout(db: Database, body: Record<string, unknown>) {
+  const draft = validateCheckout(body);
+  const publicKey = secret('RAZORPAY_KEY_ID');
+  secret('RAZORPAY_KEY_SECRET');
+  secret('RAZORPAY_WEBHOOK_SECRET');
+
+  const { data: inserted, error } = await db.from(orders)
+    .upsert(draft, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle();
+  ensureDatabase(error);
+
+  if (!inserted) {
+    const { data: existing, error } = await db.from(orders).select('*').eq('id', draft.id).maybeSingle();
+    ensureDatabase(error);
+    if (!existing || !(Object.keys(draft) as (keyof Draft)[]).every(key =>
+      JSON.stringify(draft[key]) === JSON.stringify(existing[key])
+    )) {
+      throw new RequestError(409, 'The order details have changed. Reopen checkout to start again.');
+    }
+    if (existing.razorpay_order_id) return checkoutResponse(existing, publicKey);
+    const { data: reservation, error: reservationError } = await db.from(orders)
+      .update({ status: 'creating' }).eq('id', draft.id).eq('status', 'setup_failed').select('id').maybeSingle();
+    ensureDatabase(reservationError);
+    if (!reservation) throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
+  }
+
+  try {
+    const providerOrder = await razorpayRequest<{ id: string; amount: number; currency: string }>('orders', {
+      amount: draft.amount_paise,
+      currency,
+      receipt: draft.id,
+      partial_payment: false,
+    });
+    if (!isOrderId(providerOrder.id) || providerOrder.amount !== draft.amount_paise || providerOrder.currency !== currency) {
+      throw new RequestError(502, 'Razorpay returned an unexpected order. Please try again.');
+    }
+
+    const { data: saved, error } = await db.from(orders)
+      .update({ razorpay_order_id: providerOrder.id, status: 'pending' })
+      .eq('id', draft.id).eq('status', 'creating').select().single();
+    ensureDatabase(error);
+    if (!saved) throw new RequestError(503, 'The order could not be saved. Please try again.');
+    return checkoutResponse(saved, publicKey);
+  } catch (error) {
+    await db.from(orders).update({ status: 'setup_failed' }).eq('id', draft.id).eq('status', 'creating');
+    throw error;
+  }
+}
+
+async function findOrder(db: Database, column: 'id' | 'razorpay_order_id', value: string): Promise<Order | null> {
+  const { data, error } = await db.from(orders)
+    .select('id, status, amount_paise, currency, razorpay_order_id, razorpay_payment_id')
+    .eq(column, value).maybeSingle();
+  ensureDatabase(error);
+  return data;
+}
+
+function confirmMatch(order: Order, payment: Payment) {
+  if (!payment || !isPaymentId(payment.id) || payment.order_id !== order.razorpay_order_id
+    || payment.currency !== order.currency || payment.amount !== order.amount_paise) {
+    throw new RequestError(409, 'The payment does not match this order.');
+  }
+}
+
+async function markPaid(db: Database, order: Order, payment: Payment) {
+  confirmMatch(order, payment);
+  if (payment.status !== 'captured') return { status: 'pending' };
+
+  const { data, error } = await db.from(orders)
+    .update({ status: 'paid', razorpay_payment_id: payment.id, paid_at: new Date().toISOString() })
+    .eq('id', order.id).eq('status', 'pending').select('id').maybeSingle();
+  ensureDatabase(error);
+  if (!data) {
+    const current = await findOrder(db, 'id', order.id);
+    if (current?.status !== 'paid' || current.razorpay_payment_id !== payment.id) {
+      throw new RequestError(409, 'The payment does not match this order.');
+    }
+  }
+  return { status: 'paid', checkoutId: order.id };
+}
+
+async function verifyPayment(db: Database, body: Record<string, unknown>) {
+  const proof = validateProof(body);
+  const order = await findOrder(db, 'id', proof.checkoutId);
+  if (!order?.razorpay_order_id || order.razorpay_order_id !== proof.razorpay_order_id
+    || !await verifyHmac(`${order.razorpay_order_id}|${proof.razorpay_payment_id}`, proof.razorpay_signature, secret('RAZORPAY_KEY_SECRET'))) {
+    throw new RequestError(400, 'The payment signature could not be verified.');
+  }
+  if (order.status === 'paid' && order.razorpay_payment_id === proof.razorpay_payment_id) {
+    return { status: 'paid', checkoutId: order.id };
+  }
+
+  const payment = await razorpayRequest<Payment>(`payments/${proof.razorpay_payment_id}`);
+  if (payment.id !== proof.razorpay_payment_id) throw new RequestError(409, 'The payment does not match this order.');
+  return await markPaid(db, order, payment);
+}
+
+async function receiveWebhook(request: Request, rawBody: string) {
+  if (!await verifyHmac(rawBody, request.headers.get('x-razorpay-signature'), secret('RAZORPAY_WEBHOOK_SECRET'))) {
+    throw new RequestError(401, 'Invalid webhook signature.');
+  }
+  const event = JSON.parse(rawBody);
+  if (event?.event !== 'payment.captured') return { received: true };
+  const payment = event?.payload?.payment?.entity as Payment | undefined;
+  if (!payment || !isOrderId(payment.order_id) || !isPaymentId(payment.id) || payment.status !== 'captured') {
+    throw new RequestError(400, 'Invalid payment event.');
+  }
+  const db = client();
+  const order = await findOrder(db, 'razorpay_order_id', payment.order_id);
+  if (order) await markPaid(db, order, payment);
+  return { received: true };
+}
+
+async function dashboard(request: Request, url: URL) {
+  const db = client();
+  const owner = secret('DASHBOARD_ADMIN_EMAIL').trim().toLowerCase();
+  const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token) throw new RequestError(401, 'Sign in to view the dashboard.');
+  const { data: { user }, error: authError } = await db.auth.getUser(token);
+  if (authError || !user) throw new RequestError(401, 'Your session has expired. Please sign in again.');
+  if (!user.email_confirmed_at || user.email?.toLowerCase() !== owner) {
+    throw new RequestError(403, 'This account does not have dashboard access.');
+  }
+
+  const page = Number(url.searchParams.get('page') ?? '1');
+  const status = url.searchParams.get('status') ?? 'all';
+  if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || (status !== 'all' && !dashboardStatuses.includes(status))) {
+    throw new RequestError(400, 'Invalid dashboard filters.');
+  }
+  const from = (page - 1) * pageSize;
+  let query = db.from(orders)
+    .select('id, created_at, customer_name, email, phone, delivery_address, product, frequency, fruits, amount_paise, status, razorpay_payment_id', { count: 'exact' })
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + pageSize - 1);
+  if (status !== 'all') query = query.eq('status', status);
+  const [results, summary] = await Promise.all([query, db.rpc('checkout_dashboard_summary')]);
+  ensureDatabase(results.error);
+  ensureDatabase(summary.error);
+  return { orders: results.data ?? [], count: results.count ?? 0, pageSize, summary: summary.data };
+}
+
+export async function handleRequest(request: Request) {
+  const origin = request.headers.get('origin');
+  const allowedOrigins = (Deno.env.get('CHECKOUT_ALLOWED_ORIGINS') ?? '').split(',').map(item => item.trim()).filter(Boolean);
+  const cors: Record<string, string> = origin && allowedOrigins.includes(origin) ? {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  } : {};
+  const headers = { ...cors, Vary: 'Origin', 'Cache-Control': 'no-store' };
+  const respond = (data: unknown, status = 200) => Response.json(data, { status, headers });
+  const url = new URL(request.url);
+  const route = url.pathname.replace(/\/$/, '').split('/').at(-1);
+
+  try {
+    if (origin && !allowedOrigins.includes(origin)) throw new RequestError(403, 'This website is not configured for checkout.');
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    if (route === 'dashboard' && request.method === 'GET') return respond(await dashboard(request, url));
+    if (request.method === 'POST') {
+      const rawBody = await readBody(request);
+      if (route === 'razorpay-webhook') return respond(await receiveWebhook(request, rawBody));
+      if (route === 'checkout') return respond(await startCheckout(client(), parseBody(rawBody)));
+      if (route === 'verify') return respond(await verifyPayment(client(), parseBody(rawBody)));
+    }
+    return respond({ error: 'Not found.' }, 404);
+  } catch (error) {
+    if (error instanceof RequestError) return respond({ error: error.message }, error.status);
+    console.error('Unexpected commerce error', route, error instanceof Error ? error.name : 'unknown');
+    return respond({ error: 'The request could not be completed. Please try again later.' }, 500);
+  }
+}
+

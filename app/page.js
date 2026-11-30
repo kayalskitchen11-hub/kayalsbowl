@@ -3,20 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import BowlBuilder from './bowl-builder';
+import Brand from './brand';
+import Pricing from './pricing';
 import SubscriptionDialog from './subscription-dialog';
-import { fruits, plans, priceLabel, regularDuoPrice, storageKey } from './menu';
+import { getPendingPayment } from './commerce';
+import { fruits, plans, storageKey } from './menu';
 
-const savings = priceLabel(regularDuoPrice - plans.duo.price);
 const emptyRequest = { product: 'duo', frequency: 'weekly', fruits: [] };
-
-function Brand() {
-  return (
-    <a className="brand" href="#top" aria-label="kayalsbowl home">
-      <span className="brand-mark" aria-hidden="true" />
-      <span>kayals<i>bowl</i></span>
-    </a>
-  );
-}
 
 function getSavedPlan() {
   try {
@@ -44,6 +37,7 @@ export default function Home() {
     trigger.current = event.currentTarget;
     const saved = getSavedPlan();
     const savedProduct = Object.hasOwn(plans, saved?.product) ? saved.product : 'duo';
+    const pending = getPendingPayment();
 
     flushSync(() => {
       setRequest({
@@ -53,6 +47,7 @@ export default function Home() {
         name: saved?.name,
         email: saved?.email,
         phone: saved?.phone,
+        pending: Object.hasOwn(plans, pending?.product) ? pending : null,
       });
       setDialogVersion(version => version + 1);
     });
@@ -136,38 +131,12 @@ export default function Home() {
 
         <BowlBuilder selection={selection} setSelection={setSelection} onContinue={event => openPlan(event, 'bowl')} />
 
-        <section id="subscriptions" className="pricing container" aria-labelledby="pricing-title">
-          <div className="section-intro">
-            <h2 id="pricing-title">Make it <em>a habit.</em></h2>
-            <p>Choose weekly or fortnightly delivery. Preview prices are per delivery.</p>
-          </div>
-          <div className="offer-banner">
-            <div>
-              <p className="eyebrow"><span aria-hidden="true" /> Combo offer</p>
-              <h3>Save {savings} with the Fresh Duo.</h3>
-              <p>A fruit bowl and citrus mint water for {priceLabel(plans.duo.price)} together.</p>
-            </div>
-            <button className="button button-cream" type="button" onClick={event => openPlan(event, 'duo')}>Choose the Fresh Duo</button>
-          </div>
-          <div className="price-grid">
-            {Object.entries(plans).map(([id, plan]) => (
-              <article key={id} className={`price-card${id === 'duo' ? ' price-card-offer' : ''}`}>
-                <h3>{plan.name}</h3>
-                <p>{plan.description}</p>
-                <div className="price-line">
-                  {id === 'duo' && <del aria-label={`Separate price ${priceLabel(regularDuoPrice)}`}>{priceLabel(regularDuoPrice)}</del>}
-                  <strong>{priceLabel(plan.price)}</strong><span>/ delivery</span>
-                </div>
-                <button className={`button ${id === 'duo' ? 'button-primary' : 'button-outline'}`} type="button" onClick={event => openPlan(event, id)}>Choose {id === 'duo' ? 'the Duo' : id === 'bowl' ? 'the bowl' : 'the water'}</button>
-              </article>
-            ))}
-          </div>
-        </section>
+        <Pricing onSelect={openPlan} />
       </main>
 
       <footer className="site-footer container">
         <Brand />
-        <a className="text-link" href="#top">Back to top</a>
+        <a className="text-link" href="/dashboard/">Owner dashboard</a>
       </footer>
       <SubscriptionDialog key={dialogVersion} dialogRef={dialogRef} request={request} onClose={() => trigger.current?.focus()} />
     </>

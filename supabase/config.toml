@@ -1,0 +1,4 @@
+project_id = "kayalsbowl"
+
+[functions.kayalsbowl]
+verify_jwt = false

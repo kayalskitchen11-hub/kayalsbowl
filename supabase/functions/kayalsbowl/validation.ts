@@ -1,0 +1,77 @@
+import { fruits, plans } from '../_shared/catalog.js';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const orderId = /^order_[A-Za-z0-9]{8,40}$/;
+const paymentId = /^pay_[A-Za-z0-9]{8,40}$/;
+const hash = /^[0-9a-f]{64}$/i;
+const fruitIds = fruits.map(({ id }) => id);
+
+export class RequestError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+function matches(value: unknown, pattern: RegExp): value is string {
+  return typeof value === 'string' && pattern.test(value);
+}
+
+export function isOrderId(value: unknown): value is string {
+  return matches(value, orderId);
+}
+
+export function isPaymentId(value: unknown): value is string {
+  return matches(value, paymentId);
+}
+
+function cleaned(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+export function validateCheckout(body: Record<string, unknown>) {
+  const id = body.checkoutId;
+  const product = body.product as keyof typeof plans;
+  const frequency = body.frequency;
+  const chosenFruits = body.fruits;
+  const customer_name = cleaned(body.name);
+  const email = cleaned(body.email).toLowerCase();
+  const phone = cleaned(body.phone);
+  const delivery_address = cleaned(body.address);
+
+  if (!matches(id, uuid) || typeof product !== 'string' || !Object.hasOwn(plans, product)
+    || (frequency !== 'weekly' && frequency !== 'fortnightly')) {
+    throw new RequestError(400, 'Choose a valid product and delivery schedule.');
+  }
+  if (!Array.isArray(chosenFruits) || new Set(chosenFruits).size !== chosenFruits.length
+    || chosenFruits.some(fruit => !fruitIds.includes(fruit)) || (product === 'water' && chosenFruits.length)) {
+    throw new RequestError(400, 'Choose valid fruits for your bowl.');
+  }
+  if (!customer_name || customer_name.length > 100 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || (phone && !/^[+0-9() .-]{7,24}$/.test(phone)) || delivery_address.length < 8 || delivery_address.length > 400) {
+    throw new RequestError(400, 'Enter a valid name, email, delivery address and phone number if supplied.');
+  }
+
+  return {
+    id, product, frequency, fruits: fruitIds.filter(fruit => chosenFruits.includes(fruit)),
+    customer_name, email, phone: phone || null, delivery_address, amount_paise: plans[product].price * 100,
+  };
+}
+
+export function validateProof(body: Record<string, unknown>) {
+  const { checkoutId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
+  if (!matches(checkoutId, uuid) || !isOrderId(razorpay_order_id)
+    || !isPaymentId(razorpay_payment_id) || !matches(razorpay_signature, hash)) {
+    throw new RequestError(400, 'Payment verification details are invalid.');
+  }
+  return { checkoutId, razorpay_order_id, razorpay_payment_id, razorpay_signature };
+}
+
+export async function verifyHmac(value: string, signature: unknown, secret: string) {
+  if (!matches(signature, hash)) return false;
+  const bytes = Uint8Array.from(signature.match(/../g)!, byte => Number.parseInt(byte, 16));
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'],
+  );
+  return crypto.subtle.verify('HMAC', key, bytes, encoder.encode(value));
+}
