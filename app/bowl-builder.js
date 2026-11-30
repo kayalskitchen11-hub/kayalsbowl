@@ -32,7 +32,7 @@ export default function BowlBuilder({ selection, setSelection, onContinue }) {
       <div className="builder-panel">
         <div className="bowl-display">
           <div className="bowl-display-heading"><span>Your fruit bowl</span><strong>{priceLabel(plans.bowl.price)}</strong></div>
-          <div className="bowl-stage" aria-hidden="true">
+          <div className="bowl-stage" data-dense={selectedFruits.length > 5} aria-hidden="true">
             <img className="bowl-photo" src="/assets/builder/bowl.webp" alt="" loading="lazy" />
             {selectedFruits.map(fruit => (
               <FruitDrop key={fruit.id} id={fruit.id} animate={additions.includes(fruit.id)} />

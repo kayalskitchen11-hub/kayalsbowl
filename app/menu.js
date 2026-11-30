@@ -4,6 +4,10 @@ export const fruits = [
   { id: 'kiwi', name: 'Kiwi', color: '#dce7b4' },
   { id: 'pineapple', name: 'Pineapple', color: '#f6e5af' },
   { id: 'blueberry', name: 'Blueberry', color: '#e1dbef' },
+  { id: 'apple', name: 'Apple', color: '#f1ddd2' },
+  { id: 'banana', name: 'Banana', color: '#f4e8b6' },
+  { id: 'grapes', name: 'Grapes', color: '#e6ecc1' },
+  { id: 'watermelon', name: 'Watermelon', color: '#f6d5d8' },
 ];
 
 export const plans = {

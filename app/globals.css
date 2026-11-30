@@ -235,18 +235,24 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .bowl-stage {
   position: relative; width: min(100%, 330px); aspect-ratio: 1; margin: 14px auto;
   pointer-events: none;
+  --fruit-size: 34%;
 }
+.bowl-stage[data-dense="true"] { --fruit-size: 27%; }
 .bowl-photo { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(5px 10px 9px #3c422734); }
 .bowl-addition { position: absolute; inset: 0; }
 .bowl-fruit {
-  position: absolute; left: var(--fruit-x); top: var(--fruit-y); width: var(--fruit-width, 35%);
+  position: absolute; left: var(--fruit-x); top: var(--fruit-y); width: calc(var(--fruit-size) * var(--fruit-scale, 1));
   translate: -50% -50%; rotate: var(--fruit-rotation); filter: drop-shadow(2px 5px 4px #51331042);
 }
-.bowl-fruit-mango { --fruit-x: 34%; --fruit-y: 64%; --fruit-rotation: -14deg; }
-.bowl-fruit-strawberry { --fruit-x: 33%; --fruit-y: 34%; --fruit-rotation: -18deg; }
-.bowl-fruit-kiwi { --fruit-x: 63%; --fruit-y: 34%; --fruit-rotation: 16deg; }
-.bowl-fruit-pineapple { --fruit-x: 54%; --fruit-y: 51%; --fruit-rotation: -8deg; }
-.bowl-fruit-blueberry { --fruit-x: 65%; --fruit-y: 67%; --fruit-rotation: 11deg; --fruit-width: 30%; }
+.bowl-fruit-mango { --fruit-x: 31%; --fruit-y: 69%; --fruit-rotation: -14deg; }
+.bowl-fruit-strawberry { --fruit-x: 31%; --fruit-y: 31%; --fruit-rotation: -18deg; }
+.bowl-fruit-kiwi { --fruit-x: 69%; --fruit-y: 31%; --fruit-rotation: 16deg; }
+.bowl-fruit-pineapple { --fruit-x: 50%; --fruit-y: 50%; --fruit-rotation: -8deg; }
+.bowl-fruit-blueberry { --fruit-x: 69%; --fruit-y: 69%; --fruit-rotation: 11deg; --fruit-scale: .88; }
+.bowl-fruit-apple { --fruit-x: 25%; --fruit-y: 50%; --fruit-rotation: -22deg; }
+.bowl-fruit-banana { --fruit-x: 50%; --fruit-y: 24%; --fruit-rotation: 12deg; }
+.bowl-fruit-grapes { --fruit-x: 75%; --fruit-y: 50%; --fruit-rotation: 9deg; }
+.bowl-fruit-watermelon { --fruit-x: 50%; --fruit-y: 76%; --fruit-rotation: -9deg; }
 .bowl-fruit-photo { height: auto; }
 .bowl-fruit[data-dropping="true"] .bowl-fruit-photo { visibility: hidden; }
 .bowl-drop-piece { position: absolute; inset: 0; height: 100%; opacity: 0; }
@@ -260,17 +266,17 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .bowl-status p { color: var(--muted); margin-top: 1px; font-size: .9375rem; }
 .fruit-controls { min-width: 0; align-self: center; }
 .fruit-controls h3 { margin-bottom: 15px; font-size: 1.6rem; letter-spacing: -.045em; }
-.fruit-options { display: grid; gap: 7px; }
+.fruit-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .fruit-option {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: start; gap: 11px;
-  width: 100%; min-height: 48px; padding: 5px 12px 5px 7px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; text-align: start; gap: 6px;
+  width: 100%; min-height: 48px; padding: 5px 9px 5px 6px;
   border-radius: 12px; border: 1px solid var(--line); background: var(--cream);
-  font-weight: 700;
+  font-size: .875rem; font-weight: 700;
 }
 .fruit-option:hover, .fruit-option[aria-pressed="true"] { background: #eff2db; border-color: #8c9e6d; }
-.fruit-thumbnail { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; padding: 4px; }
+.fruit-thumbnail { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; padding: 4px; }
 .fruit-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
-.fruit-toggle { font-size: 1.1rem; text-align: center; width: 20px; }
+.fruit-toggle { font-size: 1.1rem; text-align: center; width: 14px; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 11px 20px; margin-top: 16px; }
 
 .pricing { padding-bottom: 32px; }
@@ -302,10 +308,17 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 
 @media (max-width: 900px) {
   .header-inner nav { gap: 18px; }
+  .fruit-option { gap: 4px; padding-inline: 4px; }
+  .fruit-thumbnail { width: 28px; height: 28px; padding: 3px; }
 }
 @media (max-width: 720px) {
   .builder { padding-bottom: 56px; }
   .builder-panel, .price-grid { grid-template-columns: 1fr; }
   .bowl-stage { max-width: 245px; }
   .pricing { padding-bottom: 15px; }
+}
+@media (max-width: 380px) {
+  .fruit-option { position: relative; grid-template-columns: auto minmax(0, 1fr); }
+  .fruit-thumbnail { width: 23px; height: 23px; padding: 2px; }
+  .fruit-toggle { position: absolute; top: 0; right: 4px; width: auto; font-size: .6875rem; line-height: 1; }
 }

@@ -92,7 +92,7 @@ export default function Home() {
 
         <div className="ingredient-band" aria-label="What goes into the Fresh Duo">
           <div className="container ingredient-inner">
-            <span><b aria-hidden="true">✿</b> Five fruits to mix and match</span>
+            <span><b aria-hidden="true">✿</b> {fruits.length} fruits to mix and match</span>
             <span><b aria-hidden="true">✧</b> Real fruit &amp; herb infusions</span>
             <a href="#preparation"><b aria-hidden="true">☼</b> No bare-hand contact</a>
           </div>
@@ -107,7 +107,7 @@ export default function Home() {
             <article className="menu-card">
               <img src="/assets/fruit-bowl.jpg" alt="A bowl of mango, kiwi, strawberries and blueberries" width="886" height="887" loading="lazy" />
               <div className="card-copy">
-                <div><h3>Fruit Bowl</h3><p>Mix your favourites from mango, strawberry, kiwi, pineapple and blueberry.</p></div>
+                <div><h3>Fruit Bowl</h3><p>Mix your favourites, from mango and kiwi to apple, banana and watermelon.</p></div>
                 <a className="text-link" href="#build">Build my bowl</a>
               </div>
             </article>
