@@ -11,9 +11,9 @@ const emptyRequest = { product: 'duo', frequency: 'weekly', fruits: [] };
 
 function Brand() {
   return (
-    <a className="brand" href="#top" aria-label="Kayal’s Kitchen home">
+    <a className="brand" href="#top" aria-label="kayalsbowl home">
       <span className="brand-mark" aria-hidden="true" />
-      <span>Kayal’s <i>Kitchen</i></span>
+      <span>kayals<i>bowl</i></span>
     </a>
   );
 }

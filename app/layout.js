@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Kayal’s Kitchen | Fruit Bowls & Detox Water',
+  title: 'kayalsbowl | Fruit Bowls & Detox Water',
   description: 'Build your own fruit bowl, pair it with infused water, and make it a weekly ritual.',
 };
 
