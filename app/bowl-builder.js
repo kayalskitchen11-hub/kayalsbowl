@@ -1,14 +1,26 @@
 'use client';
 
+import { useState } from 'react';
+import FruitDrop from './fruit-drop';
 import { fruits, plans, priceLabel } from './menu';
 
 export default function BowlBuilder({ selection, setSelection, onContinue }) {
+  const [additions, setAdditions] = useState([]);
   const selectedFruits = fruits.filter(fruit => selection.includes(fruit.id));
 
   function toggleFruit(fruitId) {
-    setSelection(current => current.includes(fruitId)
-      ? current.filter(id => id !== fruitId)
-      : [...current, fruitId]);
+    if (selection.includes(fruitId)) {
+      setAdditions(current => current.filter(id => id !== fruitId));
+      setSelection(current => current.filter(id => id !== fruitId));
+    } else {
+      setAdditions(current => [...current, fruitId]);
+      setSelection(current => [...current, fruitId]);
+    }
+  }
+
+  function clearBowl() {
+    setAdditions([]);
+    setSelection([]);
   }
 
   return (
@@ -23,7 +35,7 @@ export default function BowlBuilder({ selection, setSelection, onContinue }) {
           <div className="bowl-stage" aria-hidden="true">
             <img className="bowl-photo" src="/assets/builder/bowl.webp" alt="" loading="lazy" />
             {selectedFruits.map(fruit => (
-              <img key={fruit.id} className={`bowl-fruit bowl-fruit-${fruit.id}`} src={`/assets/builder/${fruit.id}.webp`} alt="" />
+              <FruitDrop key={fruit.id} id={fruit.id} animate={additions.includes(fruit.id)} />
             ))}
           </div>
           <div className="bowl-status" aria-live="polite">
@@ -49,7 +61,7 @@ export default function BowlBuilder({ selection, setSelection, onContinue }) {
           </div>
           <div className="builder-actions">
             <button type="button" className="button button-primary" onClick={onContinue} disabled={!selection.length}>Continue with my bowl</button>
-            <button type="button" className="text-link" disabled={!selection.length} onClick={() => setSelection([])}>Clear bowl</button>
+            <button type="button" className="text-link" disabled={!selection.length} onClick={clearBowl}>Clear bowl</button>
           </div>
         </div>
       </div>

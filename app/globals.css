@@ -222,15 +222,26 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
   pointer-events: none;
 }
 .bowl-photo { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(5px 10px 9px #3c422734); }
+.bowl-addition { position: absolute; inset: 0; }
 .bowl-fruit {
-  position: absolute; width: 35%; height: 38%; object-fit: contain;
-  translate: -50% -50%; filter: drop-shadow(2px 5px 4px #51331042);
+  position: absolute; left: var(--fruit-x); top: var(--fruit-y); width: var(--fruit-width, 35%);
+  translate: -50% -50%; rotate: var(--fruit-rotation); filter: drop-shadow(2px 5px 4px #51331042);
 }
-.bowl-fruit-mango { left: 34%; top: 64%; rotate: -14deg; }
-.bowl-fruit-strawberry { left: 33%; top: 34%; rotate: -18deg; }
-.bowl-fruit-kiwi { left: 63%; top: 34%; rotate: 16deg; }
-.bowl-fruit-pineapple { left: 54%; top: 51%; rotate: -8deg; }
-.bowl-fruit-blueberry { left: 65%; top: 67%; width: 30%; height: 32%; rotate: 11deg; }
+.bowl-fruit-mango { --fruit-x: 34%; --fruit-y: 64%; --fruit-rotation: -14deg; }
+.bowl-fruit-strawberry { --fruit-x: 33%; --fruit-y: 34%; --fruit-rotation: -18deg; }
+.bowl-fruit-kiwi { --fruit-x: 63%; --fruit-y: 34%; --fruit-rotation: 16deg; }
+.bowl-fruit-pineapple { --fruit-x: 54%; --fruit-y: 51%; --fruit-rotation: -8deg; }
+.bowl-fruit-blueberry { --fruit-x: 65%; --fruit-y: 67%; --fruit-rotation: 11deg; --fruit-width: 30%; }
+.bowl-fruit-photo { height: auto; }
+.bowl-fruit[data-dropping="true"] .bowl-fruit-photo { visibility: hidden; }
+.bowl-drop-piece { position: absolute; inset: 0; height: 100%; opacity: 0; }
+.bowl-confetti { position: absolute; z-index: 1; inset: 0; clip-path: ellipse(45% 45% at 50% 50%); }
+.bowl-confetti-piece {
+  position: absolute; left: var(--fruit-x); top: var(--fruit-y); translate: -50% -50%;
+  width: clamp(4px, 2vw, 7px); aspect-ratio: .7; border-radius: 2px; opacity: 0;
+}
+.bowl-confetti-piece:nth-child(3n) { aspect-ratio: 1; border-radius: 50%; }
+.bowl-confetti-piece:nth-child(4n) { aspect-ratio: 1.7; }
 .bowl-status { text-align: center; min-height: 58px; }
 .bowl-status p { color: var(--muted); margin-top: 1px; font-size: .9375rem; }
 .fruit-controls { min-width: 0; align-self: center; }
