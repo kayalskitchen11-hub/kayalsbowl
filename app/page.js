@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import BowlBuilder from './bowl-builder';
+import HeroShowcase from './hero-showcase';
 import SubscriptionDialog from './subscription-dialog';
 import { fruits, plans, priceLabel, regularDuoPrice, storageKey } from './menu';
 
@@ -84,10 +85,7 @@ export default function Home() {
               <a className="text-link" href="#subscriptions">See plans &amp; offers</a>
             </div>
           </div>
-          <figure className="hero-photo">
-            <img src="/assets/fresh-duo.jpg" alt="Fresh mango, kiwi, berries and pineapple with a glass of lime and mint infused water" width="1450" height="967" fetchPriority="high" />
-            <figcaption><span aria-hidden="true">✦</span> The Fresh Duo</figcaption>
-          </figure>
+          <HeroShowcase />
         </section>
 
         <div className="ingredient-band" aria-label="What goes into the Fresh Duo">
