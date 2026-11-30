@@ -78,7 +78,7 @@ export default function Home() {
           <div className="hero-copy">
             <p className="eyebrow"><span aria-hidden="true" /> Fruit bowls &amp; detox water</p>
             <h1 id="hero-title">A little more <em>fresh.</em></h1>
-            <p className="hero-description">Colourful bowls of cut fruit and crisp, fruit-infused water. A bright little break in your day.</p>
+            <p className="hero-description">Bowls of freshly cut fruit and crisp, fruit-infused water. A bright little break in your day.</p>
             <div className="hero-actions">
               <a className="button button-primary" href="#build">Build my bowl</a>
               <a className="text-link" href="#subscriptions">See plans &amp; offers</a>
@@ -94,7 +94,7 @@ export default function Home() {
           <div className="container ingredient-inner">
             <span><b aria-hidden="true">✿</b> Five fruits to mix and match</span>
             <span><b aria-hidden="true">✧</b> Real fruit &amp; herb infusions</span>
-            <span><b aria-hidden="true">☼</b> Weekly or fortnightly</span>
+            <a href="#preparation"><b aria-hidden="true">☼</b> No bare-hand contact</a>
           </div>
         </div>
 
@@ -119,6 +119,19 @@ export default function Home() {
               </div>
             </article>
           </div>
+          <section id="preparation" className="preparation-panel" aria-labelledby="preparation-title">
+            <h2 id="preparation-title">How we prepare <em>your bowl.</em></h2>
+            <dl className="preparation-details">
+              <div>
+                <dt>Freshly cut fruit</dt>
+                <dd>We cut the fruit fresh and assemble your bowl with the varieties you choose.</dd>
+              </div>
+              <div>
+                <dt>Hygienic handling</dt>
+                <dd>We prepare each bowl hygienically and handle the cut fruit without bare-hand contact.</dd>
+              </div>
+            </dl>
+          </section>
         </section>
 
         <BowlBuilder selection={selection} setSelection={setSelection} onContinue={event => openPlan(event, 'bowl')} />
