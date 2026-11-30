@@ -2,7 +2,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, '');
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const commerceConfigured = Boolean(supabaseUrl && publishableKey);
 
-async function request(path, { token, body, fallback } = {}) {
+async function request(path, { token, body } = {}) {
   if (!commerceConfigured) throw new Error('Online checkout and the dashboard are awaiting setup.');
 
   let response;
@@ -24,7 +24,7 @@ async function request(path, { token, body, fallback } = {}) {
 
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
-    const error = new Error(fallback || result?.error || 'The request could not be completed.');
+    const error = new Error(result?.error || 'The request could not be completed.');
     error.status = response.status;
     throw error;
   }
@@ -37,9 +37,8 @@ export const loadDashboard = (token, status, page) =>
   request(`/functions/v1/kayalsbowl/dashboard?${new URLSearchParams({ status, page })}`, { token });
 
 export async function signInOwner(email, password) {
-  const result = await request('/auth/v1/token?grant_type=password', {
+  const result = await request('/functions/v1/kayalsbowl/owner-login', {
     body: { email, password },
-    fallback: 'Could not sign in. Check your owner credentials.',
   });
   if (!result.access_token) throw new Error('Could not sign in. Check your owner credentials.');
   return result.access_token;

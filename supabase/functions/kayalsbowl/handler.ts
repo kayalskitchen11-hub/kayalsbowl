@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient, type User } from 'npm:@supabase/supabase-js@2.119.2';
 import { RequestError, isOrderId, isPaymentId, validateCheckout, validateProof, verifyHmac } from './validation.ts';
 
 const currency = 'INR';
@@ -195,14 +195,43 @@ async function receiveWebhook(request: Request, rawBody: string) {
   return { received: true };
 }
 
+function ownerAccount() {
+  return {
+    id: secret('DASHBOARD_ADMIN_USER_ID').trim().toLowerCase(),
+    email: secret('DASHBOARD_ADMIN_EMAIL').trim().toLowerCase(),
+  };
+}
+
+function isOwner(user: User | null, owner: ReturnType<typeof ownerAccount>) {
+  return Boolean(user?.email_confirmed_at && user.id === owner.id && user.email?.toLowerCase() === owner.email);
+}
+
+async function signInOwner(body: Record<string, unknown>) {
+  const owner = ownerAccount();
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = body.password;
+  const denied = 'Could not sign in. Check your owner credentials.';
+  if (email !== owner.email || typeof password !== 'string' || !password || password.length > 1024) {
+    throw new RequestError(401, denied);
+  }
+
+  const auth = createClient(secret('SUPABASE_URL'), secret('SUPABASE_ANON_KEY'), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth;
+  const { data, error } = await auth.signInWithPassword({ email, password });
+  if (error?.status === 429) throw new RequestError(429, 'Too many sign-in attempts. Try again later.');
+  if (error || !data.session || !isOwner(data.user, owner)) throw new RequestError(401, denied);
+  return { access_token: data.session.access_token };
+}
+
 async function dashboard(request: Request, url: URL) {
-  const db = client();
-  const owner = secret('DASHBOARD_ADMIN_EMAIL').trim().toLowerCase();
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new RequestError(401, 'Sign in to view the dashboard.');
+  const db = client();
+  const owner = ownerAccount();
   const { data: { user }, error: authError } = await db.auth.getUser(token);
   if (authError || !user) throw new RequestError(401, 'Your session has expired. Please sign in again.');
-  if (!user.email_confirmed_at || user.email?.toLowerCase() !== owner) {
+  if (!isOwner(user, owner)) {
     throw new RequestError(403, 'This account does not have dashboard access.');
   }
 
@@ -242,6 +271,7 @@ export async function handleRequest(request: Request) {
     if (request.method === 'POST') {
       const rawBody = await readBody(request);
       if (route === 'razorpay-webhook') return respond(await receiveWebhook(request, rawBody));
+      if (route === 'owner-login') return respond(await signInOwner(parseBody(rawBody)));
       if (route === 'checkout') return respond(await startCheckout(client(), parseBody(rawBody)));
       if (route === 'verify') return respond(await verifyPayment(client(), parseBody(rawBody)));
     }

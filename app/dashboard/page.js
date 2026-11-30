@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Brand from '../brand';
 import { commerceConfigured, loadDashboard, signInOwner } from '../commerce';
 import { fruits, plans } from '../menu';
+import SpotlightCard from './react-bits/SpotlightCard';
 
 const statusLabels = {
   paid: 'Paid',
@@ -14,6 +15,19 @@ const statusLabels = {
 const initialFilter = { status: 'all', page: 1 };
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+
+function DashboardCard({ className, ...props }) {
+  return <SpotlightCard
+    className={`dashboard-card ${className}`}
+    theme="light"
+    spotlightColor="#91a755"
+    intensity={0.32}
+    borderGlow={0.38}
+    proximity={0}
+    flare={false}
+    {...props}
+  />;
+}
 
 function OrderTable({ orders }) {
   return (
@@ -111,9 +125,9 @@ export default function Dashboard() {
       <main className="container dashboard-page">
         <h1>Owner <em>dashboard.</em></h1>
         {!token ? (
-          <section className="dashboard-login" aria-labelledby="owner-signin">
-            <h2 id="owner-signin">Sign in</h2>
-            <p>{commerceConfigured ? 'Use your authorised owner account to view orders.' : 'Owner sign-in is awaiting setup.'}</p>
+          <DashboardCard className="dashboard-login" role="region" aria-labelledby="owner-signin">
+            <h2 id="owner-signin">Owner sign-in</h2>
+            <p>{commerceConfigured ? 'Sign in with your kayalsbowl owner account.' : 'Owner sign-in is awaiting setup.'}</p>
             <form onSubmit={signIn}>
               <fieldset className="customer-fields" disabled={loading || !commerceConfigured}>
                 <label htmlFor="owner-email">Email address</label>
@@ -124,16 +138,16 @@ export default function Dashboard() {
               {error && <p className="form-error" role="alert">{error}</p>}
               <button className="button button-primary form-submit" type="submit" disabled={loading || !commerceConfigured}>{loading ? 'Signing in…' : 'Sign in'}</button>
             </form>
-          </section>
+          </DashboardCard>
         ) : (
           <>
-            <dl className="dashboard-metrics">
-              <div><dt>Total orders</dt><dd>{result.summary.total}</dd></div>
-              <div><dt>Awaiting payment</dt><dd>{result.summary.pending}</dd></div>
-              <div><dt>Paid orders</dt><dd>{result.summary.paid}</dd></div>
-              <div><dt>Captured payments</dt><dd>{money.format(result.summary.captured_paise / 100)}</dd></div>
-            </dl>
-            <section className="dashboard-orders" aria-labelledby="dashboard-orders-title" aria-busy={loading}>
+            <section className="dashboard-metrics" aria-label="Order summary">
+              <DashboardCard className="dashboard-metric"><dl><dt>Total orders</dt><dd>{result.summary.total}</dd></dl></DashboardCard>
+              <DashboardCard className="dashboard-metric"><dl><dt>Awaiting payment</dt><dd>{result.summary.pending}</dd></dl></DashboardCard>
+              <DashboardCard className="dashboard-metric"><dl><dt>Paid orders</dt><dd>{result.summary.paid}</dd></dl></DashboardCard>
+              <DashboardCard className="dashboard-metric"><dl><dt>Captured payments</dt><dd>{money.format(result.summary.captured_paise / 100)}</dd></dl></DashboardCard>
+            </section>
+            <DashboardCard className="dashboard-orders" role="region" aria-labelledby="dashboard-orders-title" aria-busy={loading}>
               <div className="dashboard-order-header">
                 <h2 id="dashboard-orders-title">Orders</h2>
                 <div className="dashboard-filters">
@@ -156,7 +170,7 @@ export default function Dashboard() {
                   <button className="button button-outline button-small" type="button" disabled={loading || filter.page >= pageCount} onClick={() => updateOrders({ ...filter, page: filter.page + 1 })}>Next</button>
                 </div>
               )}
-            </section>
+            </DashboardCard>
           </>
         )}
       </main>

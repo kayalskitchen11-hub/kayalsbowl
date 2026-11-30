@@ -136,7 +136,7 @@ export default function Home() {
 
       <footer className="site-footer container">
         <Brand />
-        <a className="text-link" href="/dashboard/">Owner dashboard</a>
+        <a className="text-link" href="#top">Back to top</a>
       </footer>
       <SubscriptionDialog key={dialogVersion} dialogRef={dialogRef} request={request} onClose={() => trigger.current?.focus()} />
     </>

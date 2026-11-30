@@ -4,7 +4,7 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 
 ## Connect Supabase
 
-1. In Supabase, create or select a project. Enable email/password sign-in and create a **confirmed** owner user under Authentication → Users. Use that user's email for `DASHBOARD_ADMIN_EMAIL`. The dashboard checks the authenticated email on the server.
+1. In Supabase, create or select a project. Enable email/password sign-in and create a **confirmed** owner user under Authentication → Users. Copy that user's ID and email. The dashboard checks both against the confirmed account during sign-in and every orders request.
 2. Link the Supabase CLI to your project, apply the migration and deploy the function from the repository root.
 
    ```sh
@@ -16,7 +16,7 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 
    Checkout accepts guest orders, the dashboard verifies owner access with Supabase Auth, and the Razorpay callback verifies its signature. The checkout table has Row Level Security enabled and no browser read or write grants.
 
-3. Add these values in **Supabase → Edge Functions → Secrets**. Supabase already provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to deployed functions.
+3. Add these values in **Supabase → Edge Functions → Secrets**. Supabase already provides `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to deployed functions.
 
    | Secret | Value |
    | --- | --- |
@@ -24,6 +24,7 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
    | `RAZORPAY_KEY_SECRET` | Matching Razorpay Test Mode key secret |
    | `RAZORPAY_WEBHOOK_SECRET` | A separate secret you choose for the webhook |
    | `DASHBOARD_ADMIN_EMAIL` | Confirmed Supabase owner account email |
+   | `DASHBOARD_ADMIN_USER_ID` | User UID of that same confirmed account |
    | `CHECKOUT_ALLOWED_ORIGINS` | Comma-separated browser origins, without trailing slashes. For example `http://localhost:3000,https://kayals-kitchen.closedbrink8.chatgpt.site` |
 
 ## Connect Razorpay
@@ -47,3 +48,5 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 Checkout collects a single payment for the first delivery. Weekly and fortnightly selections are delivery preferences. Confirm the prices in `supabase/functions/_shared/catalog.js` before deploying a live build. Deploy the storefront and Edge Function together if the catalogue prices change.
 
 [Razorpay web checkout setup](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps) · [Razorpay webhook setup](https://razorpay.com/docs/webhooks/validate-test) · [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets)
+
+The owner's direct sign-in page is `/dashboard/`. Customers use guest checkout on the storefront. Dashboard cards use the [React Bits Spotlight Card](https://reactbits.dev/components/spotlight-card) under its [license](public/licenses/react-bits.txt).
