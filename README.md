@@ -46,7 +46,28 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 
 4. Open [the storefront](http://localhost:3000), choose a pricing card and use Razorpay's test checkout. Open [the owner dashboard](http://localhost:3000/dashboard/) and confirm the order includes the customer details, selected fruits and captured payment. Test a dismissed checkout and confirm a successful payment still reaches the dashboard if the customer closes the browser before confirmation.
 
-Checkout collects a single payment for the first delivery. Weekly and fortnightly selections are delivery preferences. Confirm the prices in `supabase/functions/_shared/catalog.js` before deploying a live build. Deploy the storefront and Edge Function together if the catalogue prices change.
+Checkout collects a single payment for the first delivery. Customers can choose a 2-day trial, weekly delivery or monthly delivery. The 2-day trial begins with the first delivery at the regular first-delivery price. Confirm the prices in `supabase/functions/_shared/catalog.js` before deploying a live build. Deploy the storefront and Edge Function together if the catalogue prices change.
+
+Apply the Supabase migrations before deploying the updated Edge Function and storefront. New checkout forms collect a delivery area and let customers attach an optional OpenStreetMap pin from browser geolocation. Existing fortnightly orders stay readable in the dashboard.
+
+## Connect the Google Sheets API
+
+1. In Google Cloud Console, [enable the Google Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) in your project. Under **IAM & Admin → Service Accounts**, create a service account and download a JSON key from its **Keys** tab. Spreadsheet access is granted through sharing, so this service account needs no project-wide IAM role. [Google service account credentials](https://developers.google.com/workspace/guides/create-credentials#create_a_service_account)
+2. Create a private Google Sheet and share it as **Editor** with the service account’s `client_email`. The spreadsheet ID is between `/d/` and `/edit` in the URL.
+3. Set these two values in **Supabase → Edge Functions → Secrets**. Keep the JSON key in server-side secrets.
+
+   | Secret | Value |
+   | --- | --- |
+   | `GOOGLE_SHEETS_SPREADSHEET_ID` | Spreadsheet ID from step 2 |
+   | `GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON` | Entire contents of the downloaded service account JSON key |
+
+4. Apply the Supabase migrations and deploy the updated `kayalsbowl` Edge Function. The first checkout creates the **Kayalsbowl orders** tab automatically. Use filter views to sort the tab while keeping its stored row numbers fixed. If you already created a tab with that name manually, use a fresh spreadsheet for the integration.
+
+The first valid checkout submission writes an **Awaiting payment** row. After Razorpay confirms capture, the row shows **Paid**, the capture time and the payment reference. Keep the `payment.captured` webhook enabled so it can retry a failed sheet update. The localhost-only ₹1 test bypasses the order sheet.
+
+## Test a live ₹1 payment locally
+
+Set `RAZORPAY_KEY_ID` (starting with `rzp_live_`) and `RAZORPAY_KEY_SECRET` in `.env.local`. Restart `npm run dev` and open [Pricing & offers](http://localhost:3000/#subscriptions). Choose **Test ₹1 checkout**, fill in sample details and click **Pay ₹1 with Razorpay**. Confirming in Razorpay makes a real ₹1 charge. The payment appears in Razorpay Live Mode without creating a Supabase delivery order. The card and its payment route are available only in local development.
 
 [Razorpay web checkout setup](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps) · [Razorpay webhook setup](https://razorpay.com/docs/webhooks/validate-test) · [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets)
 

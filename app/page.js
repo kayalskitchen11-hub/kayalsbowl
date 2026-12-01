@@ -7,7 +7,7 @@ import Brand from './brand';
 import Pricing from './pricing';
 import SubscriptionDialog from './subscription-dialog';
 import { getPendingPayment } from './commerce';
-import { fruits, plans, storageKey } from './menu';
+import { deliveryAreas, deliverySchedules, fruits, plans, storageKey } from './menu';
 
 const emptyRequest = { product: 'duo', frequency: 'weekly', fruits: [] };
 
@@ -33,17 +33,18 @@ export default function Home() {
     }
   }, []);
 
-  function openPlan(event, product) {
+  function openPlan(event, product, testPayment = false) {
     trigger.current = event.currentTarget;
-    const saved = getSavedPlan();
+    const saved = testPayment ? null : getSavedPlan();
     const savedProduct = Object.hasOwn(plans, saved?.product) ? saved.product : 'duo';
-    const pending = getPendingPayment();
+    const pending = getPendingPayment(testPayment);
 
     flushSync(() => {
       setRequest({
         product: product || savedProduct,
-        frequency: saved?.frequency === 'fortnightly' ? 'fortnightly' : 'weekly',
-        fruits: selection,
+        testPayment,
+        frequency: Object.hasOwn(deliverySchedules, saved?.frequency) ? saved.frequency : emptyRequest.frequency,
+        fruits: testPayment ? [] : selection,
         name: saved?.name,
         email: saved?.email,
         phone: saved?.phone,
@@ -127,6 +128,14 @@ export default function Home() {
               </div>
             </dl>
           </section>
+        </section>
+
+        <section className="container delivery-coverage" aria-labelledby="delivery-title">
+          <div>
+            <h2 id="delivery-title">Where we deliver</h2>
+            <p>Choose your area when you check out.</p>
+          </div>
+          <ul>{deliveryAreas.map(area => <li key={area}>{area}</li>)}</ul>
         </section>
 
         <BowlBuilder selection={selection} setSelection={setSelection} onContinue={event => openPlan(event, 'bowl')} />

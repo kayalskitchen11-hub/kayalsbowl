@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Calendar03Icon, Logout01Icon, PackageOpenIcon, RefreshIcon, Store01Icon } from '@hugeicons/core-free-icons';
 import Brand from '../brand';
 import { commerceConfigured, loadDashboard, signInOwner } from '../commerce';
-import { fruits, plans } from '../menu';
+import { deliveryPinLink, fruits, orderSchedules, plans } from '../menu';
 import DashboardOverview, { DashboardCard, DashboardIcon } from './overview';
 
 const statusLabels = {
@@ -30,12 +30,19 @@ function OrderTable({ orders }) {
                 <span className="dashboard-cell-label" aria-hidden="true">Customer</span>
                 <strong>{order.customer_name}</strong><small>{order.email}</small>
                 {order.phone && <small>{order.phone}</small>}
-                <details><summary>Delivery address</summary><div>{order.delivery_address}</div></details>
+                <details>
+                  <summary>{order.delivery_area ? `Delivery address · ${order.delivery_area}` : 'Delivery address'}</summary>
+                  <div>{order.delivery_address}</div>
+                  {typeof order.delivery_latitude === 'number' && typeof order.delivery_longitude === 'number' && (
+                    <a href={deliveryPinLink(order.delivery_latitude, order.delivery_longitude)}
+                      target="_blank" rel="noreferrer">Open delivery pin</a>
+                  )}
+                </details>
               </td>
               <td role="cell">
                 <span className="dashboard-cell-label" aria-hidden="true">Plan</span>
                 <strong>{plans[order.product].name}</strong>
-                <small>{order.frequency === 'weekly' ? 'Weekly' : 'Fortnightly'}</small>
+                <small>{orderSchedules[order.frequency]}</small>
                 {order.fruits.length > 0 && <small>{fruits.filter(fruit => order.fruits.includes(fruit.id)).map(fruit => fruit.name).join(', ')}</small>}
               </td>
               <td role="cell"><span className="dashboard-cell-label" aria-hidden="true">Amount</span>{money.format(order.amount_paise / 100)}</td>

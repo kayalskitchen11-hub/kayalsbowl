@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { commerceConfigured, createCheckout, loadRazorpay, storePendingPayment, verifyCheckout } from './commerce';
-import { fruits, plans, priceLabel, storageKey } from './menu';
+import { commerceConfigured, createCheckout, loadRazorpay, localPayment, storePendingPayment, verifyCheckout } from './commerce';
+import { deliveryAreas, deliverySchedules, fruits, orderSchedules, plans, priceLabel, storageKey, testPaymentPrice } from './menu';
+import DeliveryLocation from './delivery-location';
 
 function rememberPlan({ product, frequency, fruits }) {
   try {
@@ -14,16 +15,26 @@ function rememberPlan({ product, frequency, fruits }) {
 
 export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   const [product, setProduct] = useState(request.product);
+  const [frequency, setFrequency] = useState(request.frequency);
   const [phase, setPhase] = useState('idle');
   const [confirmation, setConfirmation] = useState(request.pending ?? null);
   const [error, setError] = useState('');
+  const [location, setLocation] = useState(null);
   const successTitle = useRef(null);
   const currentAttempt = useRef(null);
   const working = useRef(false);
   const providerOpen = useRef(false);
   const fruitNames = fruits.filter(fruit => request.fruits.includes(fruit.id)).map(fruit => fruit.name);
-  const customBowl = product !== 'water' && fruitNames.length > 0;
+  const testPayment = process.env.NODE_ENV === 'development' && request.testPayment === true;
+  const price = testPayment ? testPaymentPrice : plans[product].price;
+  const customBowl = !testPayment && product !== 'water' && fruitNames.length > 0;
   const busy = phase !== 'idle';
+  const paymentNote = testPayment
+    ? 'Razorpay Live Mode will charge ₹1 if you confirm the payment.'
+    : commerceConfigured
+      ? 'Razorpay handles this one-time payment. We save your contact details, address and delivery preference with the order.'
+      : 'Online payment is awaiting setup.';
+  const paymentAction = `Pay ${priceLabel(price)} with Razorpay`;
 
   useEffect(() => {
     if (confirmation && !busy) successTitle.current?.focus();
@@ -38,9 +49,9 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
     setPhase('verifying');
     setError('');
     try {
-      const result = await verifyCheckout(order.proof);
+      const result = testPayment ? await localPayment('verify', order.proof) : await verifyCheckout(order.proof);
       if (result.status === 'paid') {
-        storePendingPayment(null);
+        storePendingPayment(null, testPayment);
         setConfirmation({ ...order, status: 'paid' });
       }
     } catch {
@@ -52,7 +63,7 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
 
   async function submitPayment(event) {
     event.preventDefault();
-    if (working.current || !commerceConfigured) return;
+    if (working.current || (!testPayment && !commerceConfigured)) return;
     working.current = true;
     setError('');
     setPhase('preparing');
@@ -65,6 +76,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
       email: fields.get('email').trim(),
       phone: fields.get('phone').trim(),
       address: fields.get('address').trim(),
+      deliveryArea: fields.get('delivery-area'),
+      deliveryLocation: location,
     };
     const signature = JSON.stringify(draft);
     if (currentAttempt.current?.signature !== signature) {
@@ -79,15 +92,16 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
     }
 
     try {
-      const Razorpay = await loadRazorpay();
-      const order = await createCheckout({ ...draft, checkoutId });
-      if (order.checkoutId !== checkoutId || order.currency !== 'INR' || order.amount !== plans[product].price * 100) {
+      const order = testPayment
+        ? currentAttempt.current.order ?? await localPayment('create', { checkoutId })
+        : await createCheckout({ ...draft, checkoutId });
+      if (order.checkoutId !== checkoutId || order.currency !== 'INR' || order.amount !== price * 100) {
         throw new Error('The price has changed. Reload the page before checking out.');
       }
 
       const summary = { product, amount: order.amount, checkoutId, frequency: draft.frequency, fruits: draft.fruits };
       if (order.status === 'paid') {
-        rememberPlan(draft);
+        if (!testPayment) rememberPlan(draft);
         setConfirmation({ ...summary, status: 'paid' });
         finish();
         return;
@@ -95,6 +109,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
       if (order.status !== 'pending' || !order.orderId || !order.key) {
         throw new Error('The checkout order could not be prepared.');
       }
+      if (testPayment) currentAttempt.current.order = order;
+      const Razorpay = await loadRazorpay();
 
       let paymentReceived = false;
       const checkout = new Razorpay({
@@ -103,8 +119,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
         amount: order.amount,
         currency: order.currency,
         name: 'kayalsbowl',
-        description: `${plans[product].name} · first delivery`,
-        prefill: { name: draft.name, email: draft.email, ...(draft.phone && { contact: draft.phone }) },
+        description: testPayment ? 'Local ₹1 payment test' : `${plans[product].name} · first delivery`,
+        ...(testPayment ? {} : { prefill: { name: draft.name, email: draft.email, ...(draft.phone && { contact: draft.phone }) } }),
         theme: { color: '#203d2b' },
         modal: {
           ondismiss() {
@@ -117,13 +133,14 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
           paymentReceived = true;
           const proof = {
             checkoutId,
+            ...(testPayment && { checkoutToken: order.checkoutToken }),
             razorpay_order_id: payment.razorpay_order_id,
             razorpay_payment_id: payment.razorpay_payment_id,
             razorpay_signature: payment.razorpay_signature,
           };
           const pending = { ...summary, proof, status: 'pending' };
-          rememberPlan(draft);
-          storePendingPayment(pending);
+          if (!testPayment) rememberPlan(draft);
+          storePendingPayment(pending, testPayment);
           setConfirmation(pending);
           reopen();
           void verifyCharge(pending);
@@ -144,7 +161,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   const paid = confirmation?.status === 'paid';
 
   return (
-    <dialog ref={dialogRef} id="subscription-dialog" aria-labelledby={confirmation ? 'success-title' : 'dialog-title'}
+    <dialog ref={dialogRef} id="subscription-dialog" className="checkout-dialog"
+      data-layout={confirmation ? 'receipt' : 'form'} aria-labelledby={confirmation ? 'success-title' : 'dialog-title'}
       onClose={() => { if (!providerOpen.current) onClose(); }}
       onCancel={event => { if (working.current) event.preventDefault(); }}
       onClick={event => {
@@ -156,9 +174,11 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
           <div>
             {paid && <span className="success-mark" aria-hidden="true">✓</span>}
             <h2 id="success-title" ref={successTitle} tabIndex={-1}>{paid ? 'Payment confirmed' : 'Payment pending'}</h2>
-            <p id="plan-summary">{plans[confirmation.product].name} · {priceLabel(confirmation.amount / 100)} · {confirmation.frequency === 'weekly' ? 'Weekly preference' : 'Fortnightly preference'}</p>
+            <p id="plan-summary">{testPayment
+              ? `${priceLabel(confirmation.amount / 100)} live payment test. No delivery scheduled.`
+              : `${plans[confirmation.product].name} · ${priceLabel(confirmation.amount / 100)} · ${orderSchedules[confirmation.frequency]}`}</p>
             {confirmedFruitNames.length > 0 && <p className="dialog-intro">Your bowl includes {confirmedFruitNames.join(', ')}.</p>}
-            <p className="form-note">Order reference <span className="order-reference">{confirmation.checkoutId}</span></p>
+            <p className="form-note">{testPayment ? 'Razorpay payment reference' : 'Order reference'} <span className="order-reference">{testPayment ? confirmation.proof?.razorpay_payment_id : confirmation.checkoutId}</span></p>
             {!paid && <p className="form-note" role="status">{busy ? 'Verifying with Razorpay…' : 'Razorpay is still confirming the payment. Check its status before paying again.'}</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
             {paid
@@ -171,41 +191,83 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
           </div>
         ) : (
           <>
-            <h2 id="dialog-title">Your first delivery</h2>
-            <p className="dialog-intro">Choose a plan and enter your delivery details.</p>
-            <form onSubmit={submitPayment}>
-              <label htmlFor="product">I’d like</label>
-              <div className="select-wrap">
-                <select id="product" name="product" value={product} onChange={event => setProduct(event.target.value)} disabled={busy} required>
-                  {Object.entries(plans).map(([id, plan]) => <option key={id} value={id}>{plan.name}</option>)}
-                </select>
-              </div>
-              <p className="form-plan-summary"><strong>{priceLabel(plans[product].price)} today</strong>{customBowl && <span>{fruitNames.join(', ')}</span>}</p>
-              <fieldset disabled={busy}>
-                <legend>Preferred schedule</legend>
-                <div className="frequency-options">
-                  <label><input type="radio" name="frequency" value="weekly" defaultChecked={request.frequency === 'weekly'} required /> Weekly</label>
-                  <label><input type="radio" name="frequency" value="fortnightly" defaultChecked={request.frequency === 'fortnightly'} /> Fortnightly</label>
+            <h2 id="dialog-title">{testPayment ? `${priceLabel(price)} payment test` : 'Your first delivery'}</h2>
+            <p className="dialog-intro">{testPayment ? 'Use sample delivery details, then complete the payment in Razorpay.' : 'Choose a plan and enter your delivery details.'}</p>
+            <form className="checkout-form" onSubmit={submitPayment}>
+              <div className="checkout-body">
+                <div className="checkout-plan">
+                  {!testPayment && (
+                    <>
+                      <label htmlFor="product">Your plan</label>
+                      <div className="select-wrap">
+                        <select id="product" name="product" value={product} onChange={event => setProduct(event.target.value)} disabled={busy} required>
+                          {Object.entries(plans).map(([id, plan]) => <option key={id} value={id}>{plan.name}</option>)}
+                        </select>
+                      </div>
+                    </>
+                  )}
+                  <div className="form-plan-summary">
+                    <p><strong>{priceLabel(price)}</strong> {testPayment ? 'live test charge' : 'today'}</p>
+                    {customBowl && <p>{fruitNames.join(', ')}</p>}
+                  </div>
+                  {!testPayment && (
+                    <fieldset disabled={busy}>
+                      <legend>Preferred schedule</legend>
+                      <div className="frequency-options">
+                        {Object.entries(deliverySchedules).map(([id, label]) => (
+                          <label key={id}>
+                            <input type="radio" name="frequency" value={id} checked={frequency === id}
+                              onChange={() => setFrequency(id)} required /> {label}
+                          </label>
+                        ))}
+                      </div>
+                      {frequency === 'trial' && <p className="trial-note">Your 2-day trial starts with your first delivery, at the price shown above.</p>}
+                    </fieldset>
+                  )}
                 </div>
-              </fieldset>
-              <fieldset className="customer-fields" disabled={busy}>
-                <legend>Your details</legend>
-                <label htmlFor="customer-name">Full name</label>
-                <input id="customer-name" name="name" autoComplete="name" defaultValue={request.name} required maxLength={100} pattern={'.*\\S.*'} />
-                <label htmlFor="customer-email">Email address</label>
-                <input id="customer-email" name="email" type="email" autoComplete="email" defaultValue={request.email} required maxLength={254} />
-                <label htmlFor="customer-phone">Phone <span>(optional)</span></label>
-                <input id="customer-phone" name="phone" type="tel" autoComplete="tel" defaultValue={request.phone} maxLength={24} />
-                <label htmlFor="customer-address">Delivery address</label>
-                <textarea id="customer-address" name="address" autoComplete="street-address" rows="2" minLength={8} maxLength={400} required />
-              </fieldset>
-              <p className="form-note">{commerceConfigured
-                ? 'Razorpay handles this one-time payment. We save your contact details, address and delivery preference with the order.'
-                : 'Online payment is awaiting setup.'}</p>
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="button button-primary form-submit" type="submit" disabled={busy || !commerceConfigured}>
-                {busy ? 'Opening Razorpay…' : `Pay ${priceLabel(plans[product].price)} with Razorpay`}
-              </button>
+                <fieldset className="customer-fields checkout-details" disabled={busy}>
+                  <legend>Delivery details</legend>
+                  <div className="checkout-fields">
+                    <div className="checkout-field">
+                      <label htmlFor="customer-name">Full name</label>
+                      <input id="customer-name" name="name" autoComplete="name" defaultValue={request.name} required maxLength={100} pattern={'.*\\S.*'} />
+                    </div>
+                    <div className="checkout-field">
+                      <label htmlFor="customer-email">Email address</label>
+                      <input id="customer-email" name="email" type="email" autoComplete="email" defaultValue={request.email} required maxLength={254} />
+                    </div>
+                    <div className="checkout-field">
+                      <label htmlFor="customer-phone">Phone number</label>
+                      <input id="customer-phone" name="phone" type="tel" autoComplete="tel" defaultValue={request.phone}
+                        required maxLength={24} pattern={String.raw`\+?(?:[ \(\).\-]*[0-9]){7,15}[ \(\).\-]*`}
+                        title="Enter 7 to 15 digits, including your country code if needed" />
+                    </div>
+                    <div className="checkout-field">
+                      <label htmlFor="delivery-area">Delivery area</label>
+                      <div className="select-wrap">
+                        <select id="delivery-area" name="delivery-area" defaultValue="" required>
+                          <option value="" disabled>Choose your area</option>
+                          {deliveryAreas.map(area => <option key={area}>{area}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="checkout-field checkout-field-wide">
+                      <label htmlFor="customer-address">Delivery address</label>
+                      <textarea id="customer-address" name="address" autoComplete="street-address" placeholder="Door number, street and landmark" rows="2" minLength={8} maxLength={400} required />
+                    </div>
+                    <DeliveryLocation location={location} setLocation={setLocation} />
+                  </div>
+                </fieldset>
+              </div>
+              <div className="checkout-actions">
+                <div>
+                  <p className="form-note">{paymentNote}</p>
+                  {error && <p className="form-error" role="alert">{error}</p>}
+                </div>
+                <button className="button button-primary checkout-submit" type="submit" disabled={busy || (!testPayment && !commerceConfigured)}>
+                  {busy ? 'Opening Razorpay…' : paymentAction}
+                </button>
+              </div>
             </form>
           </>
         )}

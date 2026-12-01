@@ -1,4 +1,5 @@
 import { createClient, type User } from 'npm:@supabase/supabase-js@2.119.2';
+import { syncOrderSheet } from './google-sheets.ts';
 import { RequestError, isOrderId, isPaymentId, validateCheckout, validateProof, verifyHmac } from './validation.ts';
 
 const currency = 'INR';
@@ -7,13 +8,15 @@ const maxBodyLength = 65536;
 const dashboardStatuses = ['pending', 'paid', 'setup_failed', 'creating'];
 const orders = 'checkout_orders';
 type Draft = ReturnType<typeof validateCheckout>;
-type OrderRow = Draft & {
+type OrderRow = Omit<Draft, 'phone'> & {
+  phone: string | null;
   created_at: string;
   paid_at: string | null;
   status: string;
   currency: string;
   razorpay_order_id: string | null;
   razorpay_payment_id: string | null;
+  google_sheet_row: number;
 };
 type Order = Pick<OrderRow, 'id' | 'status' | 'amount_paise' | 'currency' | 'razorpay_order_id' | 'razorpay_payment_id'>;
 type Schema = {
@@ -96,9 +99,10 @@ async function startCheckout(db: Database, body: Record<string, unknown>) {
   secret('RAZORPAY_WEBHOOK_SECRET');
 
   const { data: inserted, error } = await db.from(orders)
-    .upsert(draft, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle();
+    .upsert(draft, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
   ensureDatabase(error);
 
+  let sheetOrder = inserted;
   if (!inserted) {
     const { data: existing, error } = await db.from(orders).select('*').eq('id', draft.id).maybeSingle();
     ensureDatabase(error);
@@ -112,9 +116,12 @@ async function startCheckout(db: Database, body: Record<string, unknown>) {
       .update({ status: 'creating' }).eq('id', draft.id).eq('status', 'setup_failed').select('id').maybeSingle();
     ensureDatabase(reservationError);
     if (!reservation) throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
+    sheetOrder = existing;
   }
 
   try {
+    if (!sheetOrder) throw new RequestError(503, 'The order could not be saved. Please try again.');
+    await syncOrderSheet(sheetOrder, 'Awaiting payment');
     const providerOrder = await razorpayRequest<{ id: string; amount: number; currency: string }>('orders', {
       amount: draft.amount_paise,
       currency,
@@ -137,9 +144,9 @@ async function startCheckout(db: Database, body: Record<string, unknown>) {
   }
 }
 
-async function findOrder(db: Database, column: 'id' | 'razorpay_order_id', value: string): Promise<Order | null> {
+async function findOrder(db: Database, column: 'id' | 'razorpay_order_id', value: string): Promise<OrderRow | null> {
   const { data, error } = await db.from(orders)
-    .select('id, status, amount_paise, currency, razorpay_order_id, razorpay_payment_id')
+    .select()
     .eq(column, value).maybeSingle();
   ensureDatabase(error);
   return data;
@@ -152,21 +159,34 @@ function confirmMatch(order: Order, payment: Payment) {
   }
 }
 
-async function markPaid(db: Database, order: Order, payment: Payment) {
+async function markPaid(db: Database, order: OrderRow, payment: Payment, retrySheetSync: boolean) {
   confirmMatch(order, payment);
   if (payment.status !== 'captured') return { status: 'pending' };
 
-  const { data, error } = await db.from(orders)
-    .update({ status: 'paid', razorpay_payment_id: payment.id, paid_at: new Date().toISOString() })
-    .eq('id', order.id).eq('status', 'pending').select('id').maybeSingle();
-  ensureDatabase(error);
-  if (!data) {
-    const current = await findOrder(db, 'id', order.id);
-    if (current?.status !== 'paid' || current.razorpay_payment_id !== payment.id) {
-      throw new RequestError(409, 'The payment does not match this order.');
-    }
+  let paidOrder = order;
+  if (order.status !== 'paid') {
+    const { data, error } = await db.from(orders)
+      .update({ status: 'paid', razorpay_payment_id: payment.id, paid_at: new Date().toISOString() })
+      .eq('id', order.id).eq('status', 'pending').select().maybeSingle();
+    ensureDatabase(error);
+    const current = data ?? await findOrder(db, 'id', order.id);
+    if (!current) throw new RequestError(409, 'The payment does not match this order.');
+    paidOrder = current;
   }
+  if (paidOrder.status !== 'paid' || paidOrder.razorpay_payment_id !== payment.id) {
+    throw new RequestError(409, 'The payment does not match this order.');
+  }
+  await syncCapturedOrder(paidOrder, retrySheetSync);
   return { status: 'paid', checkoutId: order.id };
+}
+
+async function syncCapturedOrder(order: OrderRow, retrySheetSync: boolean) {
+  try {
+    await syncOrderSheet(order, 'Paid');
+  } catch (error) {
+    if (retrySheetSync) throw error;
+    console.error('Google Sheets sync failed. The capture webhook can retry.');
+  }
 }
 
 async function verifyPayment(db: Database, body: Record<string, unknown>) {
@@ -177,12 +197,13 @@ async function verifyPayment(db: Database, body: Record<string, unknown>) {
     throw new RequestError(400, 'The payment signature could not be verified.');
   }
   if (order.status === 'paid' && order.razorpay_payment_id === proof.razorpay_payment_id) {
+    await syncCapturedOrder(order, false);
     return { status: 'paid', checkoutId: order.id };
   }
 
   const payment = await razorpayRequest<Payment>(`payments/${proof.razorpay_payment_id}`);
   if (payment.id !== proof.razorpay_payment_id) throw new RequestError(409, 'The payment does not match this order.');
-  return await markPaid(db, order, payment);
+  return await markPaid(db, order, payment, false);
 }
 
 async function receiveWebhook(request: Request, rawBody: string) {
@@ -197,7 +218,7 @@ async function receiveWebhook(request: Request, rawBody: string) {
   }
   const db = client();
   const order = await findOrder(db, 'razorpay_order_id', payment.order_id);
-  if (order) await markPaid(db, order, payment);
+  if (order) await markPaid(db, order, payment, true);
   return { received: true };
 }
 
@@ -251,7 +272,7 @@ async function dashboard(request: Request, url: URL) {
   }
   const from = (page - 1) * pageSize;
   let query = db.from(orders)
-    .select('id, created_at, customer_name, email, phone, delivery_address, product, frequency, fruits, amount_paise, status, razorpay_payment_id', { count: 'exact' })
+    .select('id, created_at, customer_name, email, phone, delivery_address, delivery_area, delivery_latitude, delivery_longitude, product, frequency, fruits, amount_paise, status, razorpay_payment_id', { count: 'exact' })
     .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + pageSize - 1);
   if (status !== 'all') query = query.eq('status', status);
   const analytics = range === null

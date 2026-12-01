@@ -1,4 +1,6 @@
-import { plans, priceLabel, regularDuoPrice } from './menu';
+import { plans, priceLabel, regularDuoPrice, testPaymentPrice } from './menu';
+
+const showTestCard = process.env.NODE_ENV === 'development';
 
 const pricingCards = [
   { id: 'bowl', image: 'fruit-bowl.jpg', action: 'Choose fruit bowl' },
@@ -12,7 +14,7 @@ export default function Pricing({ onSelect }) {
     <section id="subscriptions" className="pricing container" aria-labelledby="pricing-title">
       <div className="section-intro">
         <h2 id="pricing-title">Pick your <em>fresh plan.</em></h2>
-        <p>Choose weekly or fortnightly delivery. Pay for your first delivery when you order.</p>
+        <p>Start with a 2-day trial, or choose weekly or monthly delivery. Today’s payment covers your first delivery.</p>
       </div>
       <div className="price-grid">
         {pricingCards.map(({ id, image, action }) => {
@@ -38,6 +40,17 @@ export default function Pricing({ onSelect }) {
           );
         })}
       </div>
+      {showTestCard && (
+        <article className="price-card test-price-card">
+          <div>
+            <h3>{priceLabel(testPaymentPrice)} payment test</h3>
+            <p>Make a real ₹1 Razorpay payment from localhost. No delivery is scheduled.</p>
+          </div>
+          <button className="button button-outline" type="button" onClick={event => onSelect(event, 'bowl', true)}>
+            Test {priceLabel(testPaymentPrice)} checkout
+          </button>
+        </article>
+      )}
     </section>
   );
 }

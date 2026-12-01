@@ -18,3 +18,15 @@ export const plans = {
 
 export const priceLabel = price => `₹${price}`;
 export const regularDuoPrice = plans.bowl.price + plans.water.price;
+export const deliveryAreas = ['Vandalur', 'Ambattur', 'Avadi', 'Madhuravoyal'];
+export const deliveryPinLink = (latitude, longitude) => typeof latitude === 'number' && typeof longitude === 'number'
+  ? `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=17/${latitude}/${longitude}`
+  : '';
+
+export const deliverySchedules = {
+  trial: '2-day trial',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+};
+
+export const orderSchedules = { ...deliverySchedules, fortnightly: 'Fortnightly' };

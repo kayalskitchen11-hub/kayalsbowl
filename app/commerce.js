@@ -2,7 +2,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, '');
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const commerceConfigured = Boolean(supabaseUrl && publishableKey);
 
-async function request(path, { token, body } = {}) {
+async function request(path, { token, body, timeout = 20000 } = {}) {
   if (!commerceConfigured) throw new Error('Online checkout and the dashboard are awaiting setup.');
 
   let response;
@@ -16,7 +16,7 @@ async function request(path, { token, body } = {}) {
       },
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new Error('The service could not be reached. Please try again.');
@@ -31,8 +31,21 @@ async function request(path, { token, body } = {}) {
   return result;
 }
 
-export const createCheckout = body => request('/functions/v1/kayalsbowl/checkout', { body });
-export const verifyCheckout = body => request('/functions/v1/kayalsbowl/verify', { body });
+export const createCheckout = body => request('/functions/v1/kayalsbowl/checkout', { body, timeout: 30000 });
+export const verifyCheckout = body => request('/functions/v1/kayalsbowl/verify', { body, timeout: 30000 });
+
+export async function localPayment(operation, body) {
+  const response = await fetch('/api/dev-payment/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, operation }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || 'Restart npm run dev to enable local Razorpay checkout.');
+  return result;
+}
+
 export const loadDashboard = (token, { status, page, days }) =>
   request(`/functions/v1/kayalsbowl/dashboard?${new URLSearchParams({ status, page, days })}`, { token });
 
@@ -45,10 +58,11 @@ export async function signInOwner(email, password) {
 }
 
 const pendingPaymentKey = 'kayalsbowl-pending-payment';
+const localPendingPaymentKey = 'kayalsbowl-local-pending-payment';
 
-export function getPendingPayment() {
+export function getPendingPayment(local = false) {
   try {
-    const payment = JSON.parse(sessionStorage.getItem(pendingPaymentKey));
+    const payment = JSON.parse(sessionStorage.getItem(local ? localPendingPaymentKey : pendingPaymentKey));
     return payment?.status === 'pending' && typeof payment.checkoutId === 'string'
       && payment.proof?.checkoutId === payment.checkoutId && Array.isArray(payment.fruits) ? payment : null;
   } catch {
@@ -56,10 +70,11 @@ export function getPendingPayment() {
   }
 }
 
-export function storePendingPayment(payment) {
+export function storePendingPayment(payment, local = false) {
   try {
-    if (payment) sessionStorage.setItem(pendingPaymentKey, JSON.stringify(payment));
-    else sessionStorage.removeItem(pendingPaymentKey);
+    const key = local ? localPendingPaymentKey : pendingPaymentKey;
+    if (payment) sessionStorage.setItem(key, JSON.stringify(payment));
+    else sessionStorage.removeItem(key);
   } catch {
     // Server verification and the webhook still work without browser storage.
   }

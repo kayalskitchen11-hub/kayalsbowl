@@ -1,4 +1,4 @@
-import { fruits, plans } from '../_shared/catalog.js';
+import { deliveryAreas, fruits, orderSchedules, plans } from '../_shared/catalog.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderId = /^order_[A-Za-z0-9]{8,40}$/;
@@ -28,6 +28,10 @@ function cleaned(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function isCoordinate(value: unknown, limit: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
+}
+
 export function validateCheckout(body: Record<string, unknown>) {
   const id = body.checkoutId;
   const product = body.product as keyof typeof plans;
@@ -37,9 +41,11 @@ export function validateCheckout(body: Record<string, unknown>) {
   const email = cleaned(body.email).toLowerCase();
   const phone = cleaned(body.phone);
   const delivery_address = cleaned(body.address);
+  const deliveryArea = body.deliveryArea;
+  const deliveryLocation = body.deliveryLocation as { latitude?: unknown; longitude?: unknown } | null | undefined;
 
   if (!matches(id, uuid) || typeof product !== 'string' || !Object.hasOwn(plans, product)
-    || (frequency !== 'weekly' && frequency !== 'fortnightly')) {
+    || typeof frequency !== 'string' || !Object.hasOwn(orderSchedules, frequency)) {
     throw new RequestError(400, 'Choose a valid product and delivery schedule.');
   }
   if (!Array.isArray(chosenFruits) || new Set(chosenFruits).size !== chosenFruits.length
@@ -47,13 +53,30 @@ export function validateCheckout(body: Record<string, unknown>) {
     throw new RequestError(400, 'Choose valid fruits for your bowl.');
   }
   if (!customer_name || customer_name.length > 100 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    || (phone && !/^[+0-9() .-]{7,24}$/.test(phone)) || delivery_address.length < 8 || delivery_address.length > 400) {
-    throw new RequestError(400, 'Enter a valid name, email, delivery address and phone number if supplied.');
+    || delivery_address.length < 8 || delivery_address.length > 400) {
+    throw new RequestError(400, 'Enter a valid name, email and delivery address.');
+  }
+  if (!/^\+?[0-9() .-]{7,24}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) {
+    throw new RequestError(400, 'Enter a valid phone number with 7 to 15 digits.');
+  }
+  if ((Object.hasOwn(body, 'deliveryArea') || deliveryLocation != null)
+    && (typeof deliveryArea !== 'string' || !deliveryAreas.includes(deliveryArea))) {
+    throw new RequestError(400, 'Choose one of the listed delivery areas.');
+  }
+  const latitude = deliveryLocation?.latitude;
+  const longitude = deliveryLocation?.longitude;
+  if (deliveryLocation != null && (!isCoordinate(latitude, 90) || !isCoordinate(longitude, 180))) {
+    throw new RequestError(400, 'The delivery pin is invalid. Try updating or removing it.');
   }
 
   return {
     id, product, frequency, fruits: fruitIds.filter(fruit => chosenFruits.includes(fruit)),
-    customer_name, email, phone: phone || null, delivery_address, amount_paise: plans[product].price * 100,
+    customer_name, email, phone, delivery_address, amount_paise: plans[product].price * 100,
+    ...(typeof deliveryArea === 'string' && {
+      delivery_area: deliveryArea,
+      delivery_latitude: typeof latitude === 'number' ? latitude : null,
+      delivery_longitude: typeof longitude === 'number' ? longitude : null,
+    }),
   };
 }
 
