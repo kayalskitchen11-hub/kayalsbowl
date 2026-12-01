@@ -1,12 +1,19 @@
 import { createClient, type User } from 'npm:@supabase/supabase-js@2.119.2';
+import { isIP } from 'node:net';
 import { syncOrderSheet } from './google-sheets.ts';
-import { RequestError, isOrderId, isPaymentId, validateCheckout, validateProof, verifyHmac } from './validation.ts';
+import { RequestError, checkoutTokenHash, isOrderId, isPaymentId, signHmac, validateCheckout, validateProof, verifyHmac } from './validation.ts';
 
 const currency = 'INR';
 const pageSize = 25;
 const maxBodyLength = 65536;
 const dashboardStatuses = ['pending', 'paid', 'details_saved', 'setup_failed', 'creating'];
 const orders = 'checkout_orders';
+const requestLimits = {
+  'owner-login': { hits: 10, seconds: 900 },
+  'checkout-details': { hits: 45, seconds: 60 },
+  checkout: { hits: 20, seconds: 60 },
+  verify: { hits: 40, seconds: 60 },
+};
 type Draft = ReturnType<typeof validateCheckout>;
 type OrderRow = Omit<Draft, 'phone'> & {
   phone: string | null;
@@ -17,17 +24,22 @@ type OrderRow = Omit<Draft, 'phone'> & {
   razorpay_order_id: string | null;
   razorpay_payment_id: string | null;
   google_sheet_row: number;
+  checkout_token_hash: string | null;
 };
 type Order = Pick<OrderRow, 'id' | 'status' | 'amount_paise' | 'currency' | 'razorpay_order_id' | 'razorpay_payment_id'>;
 type Schema = {
   public: {
-    Tables: { checkout_orders: { Row: OrderRow; Insert: Draft & { status?: string }; Update: Partial<OrderRow>; Relationships: [] } };
+    Tables: { checkout_orders: { Row: OrderRow; Insert: Draft & { checkout_token_hash: string; status?: string }; Update: Partial<OrderRow>; Relationships: [] } };
     Views: Record<never, never>;
     Functions: {
       checkout_dashboard_summary: { Args: Record<never, never>; Returns: Record<string, number> };
       checkout_dashboard_analytics: {
         Args: { period_days: number };
         Returns: Record<string, unknown>;
+      };
+      consume_checkout_request: {
+        Args: { bucket_key: string; max_hits: number; window_seconds: number };
+        Returns: boolean;
       };
     };
   };
@@ -55,9 +67,36 @@ async function readBody(request: Request) {
   if (Number(request.headers.get('content-length')) > maxBodyLength) {
     throw new RequestError(413, 'This request is too large.');
   }
-  const body = await request.text();
-  if (body.length > maxBodyLength) throw new RequestError(413, 'This request is too large.');
-  return body;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = '';
+  try {
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      bytes += chunk.value.byteLength;
+      if (bytes > maxBodyLength) {
+        void reader.cancel().catch(() => {});
+        throw new RequestError(413, 'This request is too large.');
+      }
+      body += decoder.decode(chunk.value, { stream: true });
+    }
+    return body + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function enforceRateLimit(db: Database, request: Request, action: keyof typeof requestLimits) {
+  const address = [request.headers.get('cf-connecting-ip'), request.headers.get('x-real-ip')]
+    .find(value => value && isIP(value));
+  const limit = requestLimits[action];
+  const bucket = await signHmac(`checkout-rate-limit:${action}:${address ?? 'unidentified'}`, secret('SUPABASE_SERVICE_ROLE_KEY'));
+  const { data: allowed, error } = await db.rpc('consume_checkout_request', {
+    bucket_key: bucket, max_hits: address ? limit.hits : limit.hits * 5, window_seconds: limit.seconds,
+  });
+  ensureDatabase(error);
+  if (allowed !== true) throw new RequestError(429, 'Too many requests. Wait a little and try again.');
 }
 
 function parseBody(rawBody: string): Record<string, unknown> {
@@ -94,35 +133,37 @@ function checkoutResponse(order: Order, key: string) {
 
 async function saveCheckoutDetails(db: Database, body: Record<string, unknown>) {
   const draft = validateCheckout(body);
+  const tokenHash = await checkoutTokenHash(body.checkoutToken);
   const { data: inserted, error } = await db.from(orders)
-    .upsert({ ...draft, status: 'details_saved' }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+    .upsert({ ...draft, checkout_token_hash: tokenHash, status: 'details_saved' }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
   ensureDatabase(error);
 
   let order = inserted;
   if (!order) {
     const { data, error } = await db.from(orders)
-      .update(draft).eq('id', draft.id).eq('status', 'details_saved').select().maybeSingle();
+      .update(draft).eq('id', draft.id).eq('checkout_token_hash', tokenHash).eq('status', 'details_saved').select().maybeSingle();
     ensureDatabase(error);
     order = data;
   }
-  if (!order) throw new RequestError(409, 'Payment is already being prepared for these details.');
+  if (!order) throw new RequestError(409, 'These details can’t be saved. Reopen checkout to start again.');
   await syncOrderSheet(order, 'Awaiting payment');
   return { checkoutId: order.id, status: 'details_saved' };
 }
 
 async function startCheckout(db: Database, body: Record<string, unknown>) {
   const draft = validateCheckout(body);
+  const tokenHash = await checkoutTokenHash(body.checkoutToken);
   const publicKey = secret('RAZORPAY_KEY_ID');
   secret('RAZORPAY_KEY_SECRET');
   secret('RAZORPAY_WEBHOOK_SECRET');
 
   const { data: inserted, error } = await db.from(orders)
-    .upsert(draft, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+    .upsert({ ...draft, checkout_token_hash: tokenHash }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
   ensureDatabase(error);
 
   let sheetOrder = inserted;
   if (!inserted) {
-    const { data: existing, error } = await db.from(orders).select('*').eq('id', draft.id).maybeSingle();
+    const { data: existing, error } = await db.from(orders).select('*').eq('id', draft.id).eq('checkout_token_hash', tokenHash).maybeSingle();
     ensureDatabase(error);
     if (!existing || (existing.status !== 'details_saved' && !(Object.keys(draft) as (keyof Draft)[]).every(key =>
       JSON.stringify(draft[key]) === JSON.stringify(existing[key])
@@ -134,7 +175,8 @@ async function startCheckout(db: Database, body: Record<string, unknown>) {
       throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
     }
     const { data: reservation, error: reservationError } = await db.from(orders)
-      .update({ ...draft, status: 'creating' }).eq('id', draft.id).eq('status', existing.status).select().maybeSingle();
+      .update({ ...draft, status: 'creating' }).eq('id', draft.id).eq('checkout_token_hash', tokenHash)
+      .eq('status', existing.status).select().maybeSingle();
     ensureDatabase(reservationError);
     if (!reservation) throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
     sheetOrder = reservation;
@@ -323,12 +365,20 @@ export async function handleRequest(request: Request) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (route === 'dashboard' && request.method === 'GET') return respond(await dashboard(request, url));
     if (request.method === 'POST') {
-      const rawBody = await readBody(request);
-      if (route === 'razorpay-webhook') return respond(await receiveWebhook(request, rawBody));
-      if (route === 'owner-login') return respond(await signInOwner(parseBody(rawBody)));
-      if (route === 'checkout-details') return respond(await saveCheckoutDetails(client(), parseBody(rawBody)));
-      if (route === 'checkout') return respond(await startCheckout(client(), parseBody(rawBody)));
-      if (route === 'verify') return respond(await verifyPayment(client(), parseBody(rawBody)));
+      if (route === 'razorpay-webhook') return respond(await receiveWebhook(request, await readBody(request)));
+      if (route && Object.hasOwn(requestLimits, route)) {
+        if (!origin) throw new RequestError(403, 'This website is not configured for checkout.');
+        if (request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+          throw new RequestError(415, 'Send checkout requests as JSON.');
+        }
+        const db = client();
+        await enforceRateLimit(db, request, route as keyof typeof requestLimits);
+        const body = parseBody(await readBody(request));
+        if (route === 'owner-login') return respond(await signInOwner(body));
+        if (route === 'checkout-details') return respond(await saveCheckoutDetails(db, body));
+        if (route === 'checkout') return respond(await startCheckout(db, body));
+        if (route === 'verify') return respond(await verifyPayment(db, body));
+      }
     }
     return respond({ error: 'Not found.' }, 404);
   } catch (error) {

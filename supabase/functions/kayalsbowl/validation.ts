@@ -1,10 +1,13 @@
-import { deliveryAreas, fruits, orderSchedules, plans } from '../_shared/catalog.js';
+import { deliveryAreas, deliverySchedules, fruits, plans } from '../_shared/catalog.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderId = /^order_[A-Za-z0-9]{8,40}$/;
 const paymentId = /^pay_[A-Za-z0-9]{8,40}$/;
 const hash = /^[0-9a-f]{64}$/i;
 const fruitIds = fruits.map(({ id }) => id);
+const checkoutFields = new Set([
+  'checkoutId', 'checkoutToken', 'product', 'frequency', 'fruits', 'name', 'email', 'phone', 'address', 'deliveryArea', 'deliveryLocation',
+]);
 
 export class RequestError extends Error {
   constructor(public status: number, message: string) {
@@ -33,6 +36,9 @@ function isCoordinate(value: unknown, limit: number): value is number {
 }
 
 export function validateCheckout(body: Record<string, unknown>) {
+  if (Object.keys(body).some(field => !checkoutFields.has(field))) {
+    throw new RequestError(400, 'The checkout request contains an unsupported field.');
+  }
   const id = body.checkoutId;
   const product = body.product as keyof typeof plans;
   const frequency = body.frequency;
@@ -45,7 +51,7 @@ export function validateCheckout(body: Record<string, unknown>) {
   const deliveryLocation = body.deliveryLocation as { latitude?: unknown; longitude?: unknown } | null | undefined;
 
   if (!matches(id, uuid) || typeof product !== 'string' || !Object.hasOwn(plans, product)
-    || typeof frequency !== 'string' || !Object.hasOwn(orderSchedules, frequency)) {
+    || typeof frequency !== 'string' || !Object.hasOwn(deliverySchedules, frequency)) {
     throw new RequestError(400, 'Choose a valid product and delivery schedule.');
   }
   if (!Array.isArray(chosenFruits) || new Set(chosenFruits).size !== chosenFruits.length
@@ -59,8 +65,7 @@ export function validateCheckout(body: Record<string, unknown>) {
   if (!/^\+?[0-9() .-]{7,24}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))) {
     throw new RequestError(400, 'Enter a valid phone number with 7 to 15 digits.');
   }
-  if ((Object.hasOwn(body, 'deliveryArea') || deliveryLocation != null)
-    && (typeof deliveryArea !== 'string' || !deliveryAreas.includes(deliveryArea))) {
+  if (typeof deliveryArea !== 'string' || !deliveryAreas.includes(deliveryArea)) {
     throw new RequestError(400, 'Choose one of the listed delivery areas.');
   }
   const latitude = deliveryLocation?.latitude;
@@ -72,12 +77,25 @@ export function validateCheckout(body: Record<string, unknown>) {
   return {
     id, product, frequency, fruits: fruitIds.filter(fruit => chosenFruits.includes(fruit)),
     customer_name, email, phone, delivery_address, amount_paise: plans[product].price * 100,
-    ...(typeof deliveryArea === 'string' && {
-      delivery_area: deliveryArea,
-      delivery_latitude: typeof latitude === 'number' ? latitude : null,
-      delivery_longitude: typeof longitude === 'number' ? longitude : null,
-    }),
+    delivery_area: deliveryArea,
+    delivery_latitude: typeof latitude === 'number' ? latitude : null,
+    delivery_longitude: typeof longitude === 'number' ? longitude : null,
   };
+}
+
+export async function checkoutTokenHash(token: unknown) {
+  if (!matches(token, hash)) throw new RequestError(400, 'Refresh the storefront to start a secure checkout.');
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+}
+
+function hex(buffer: ArrayBuffer) {
+  return Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function signHmac(value: string, secret: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(value)));
 }
 
 export function validateProof(body: Record<string, unknown>) {

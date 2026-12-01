@@ -64,7 +64,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   function getAttempt(signature) {
     let attempt = currentAttempt.current;
     if (!attempt || (attempt.paymentRequested && attempt.signature !== signature)) {
-      attempt = { id: crypto.randomUUID(), signature };
+      const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+      attempt = { id: crypto.randomUUID(), signature, token };
       currentAttempt.current = attempt;
     }
     return attempt;
@@ -88,7 +89,7 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
         if (attempt.queuedSignature !== signature || attempt.paymentRequested) return;
         try {
           if (attempt.savedSignature !== signature) {
-            await saveCheckoutDetails({ ...draft, checkoutId: attempt.id });
+            await saveCheckoutDetails({ ...draft, checkoutId: attempt.id, checkoutToken: attempt.token });
             attempt.savedSignature = signature;
           }
           if (attempt.queuedSignature === signature) setDetailsStatus('Details saved. Awaiting payment.');
@@ -146,7 +147,7 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
       await attempt.saving;
       const order = testPayment
         ? attempt.order ?? await localPayment('create', { checkoutId })
-        : await createCheckout({ ...draft, checkoutId });
+        : await createCheckout({ ...draft, checkoutId, checkoutToken: attempt.token });
       if (order.checkoutId !== checkoutId || order.currency !== 'INR' || order.amount !== price * 100) {
         throw new Error('The price has changed. Reload the page before checking out.');
       }
