@@ -1,19 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 
-const output = new URL('../out/', import.meta.url);
 const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : '';
 if (supabaseOrigin && !/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(supabaseOrigin)) {
   throw new Error('Configure an HTTPS Supabase origin for the production build.');
 }
-const entries = await readdir(output, { recursive: true });
-const pages = entries.filter(entry => entry.endsWith('.html'));
+// Vercel's Next.js builder uses the prerendered App Router HTML for some routes.
+const outputs = ['../out/', '../.next/server/app/'].map(path => new URL(path, import.meta.url));
+const pages = [];
+for (const output of outputs) {
+  const entries = await readdir(output, { recursive: true });
+  pages.push(...entries.filter(entry => entry.endsWith('.html')).map(entry => new URL(entry, output)));
+}
 if (!pages.length) throw new Error('The static site export contains no HTML pages.');
 
-for (const page of pages) {
-  const file = new URL(page, output);
+for (const file of pages) {
   const html = await readFile(file, 'utf8');
-  if (!/<head>/i.test(html)) throw new Error(`Missing document head in ${page}.`);
+  if (!/<head>/i.test(html)) throw new Error(`Missing document head in ${file.pathname}.`);
 
   const hashes = new Set();
   // Next's static HTML contains inline hydration scripts that must run without allowing arbitrary scripts.
@@ -34,6 +37,7 @@ for (const page of pages) {
     "object-src 'none'",
     "base-uri 'none'",
   ].join('; ');
-  const csp = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
-  await writeFile(file, html.replace(/<head>/i, head => head + csp));
+  const csp = `<meta id="kayalsbowl-csp" http-equiv="Content-Security-Policy" content="${policy}">`;
+  const withoutPreviousPolicy = html.replace(/<meta id="kayalsbowl-csp"[^>]*>/i, '');
+  await writeFile(file, withoutPreviousPolicy.replace(/<head>/i, head => head + csp));
 }
