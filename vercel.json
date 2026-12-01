@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "out",
+  "trailingSlash": true,
   "buildCommand": "npm run build && node scripts/secure-static-export.mjs",
   "headers": [
     {

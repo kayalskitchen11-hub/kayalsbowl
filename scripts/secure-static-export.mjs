@@ -5,13 +5,9 @@ const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.en
 if (supabaseOrigin && !/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(supabaseOrigin)) {
   throw new Error('Configure an HTTPS Supabase origin for the production build.');
 }
-// Vercel's Next.js builder uses the prerendered App Router HTML for some routes.
-const outputs = ['../out/', '../.next/server/app/'].map(path => new URL(path, import.meta.url));
-const pages = [];
-for (const output of outputs) {
-  const entries = await readdir(output, { recursive: true });
-  pages.push(...entries.filter(entry => entry.endsWith('.html')).map(entry => new URL(entry, output)));
-}
+const output = new URL('../out/', import.meta.url);
+const entries = await readdir(output, { recursive: true });
+const pages = entries.filter(entry => entry.endsWith('.html')).map(entry => new URL(entry, output));
 if (!pages.length) throw new Error('The static site export contains no HTML pages.');
 
 for (const file of pages) {
