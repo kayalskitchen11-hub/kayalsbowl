@@ -32,6 +32,7 @@ async function request(path, { token, body, timeout = 20000 } = {}) {
 }
 
 export const createCheckout = body => request('/functions/v1/kayalsbowl/checkout', { body, timeout: 30000 });
+export const saveCheckoutDetails = body => request('/functions/v1/kayalsbowl/checkout-details', { body });
 export const verifyCheckout = body => request('/functions/v1/kayalsbowl/verify', { body, timeout: 30000 });
 
 export async function localPayment(operation, body) {

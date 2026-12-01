@@ -5,7 +5,7 @@ import { RequestError, isOrderId, isPaymentId, validateCheckout, validateProof, 
 const currency = 'INR';
 const pageSize = 25;
 const maxBodyLength = 65536;
-const dashboardStatuses = ['pending', 'paid', 'setup_failed', 'creating'];
+const dashboardStatuses = ['pending', 'paid', 'details_saved', 'setup_failed', 'creating'];
 const orders = 'checkout_orders';
 type Draft = ReturnType<typeof validateCheckout>;
 type OrderRow = Omit<Draft, 'phone'> & {
@@ -21,7 +21,7 @@ type OrderRow = Omit<Draft, 'phone'> & {
 type Order = Pick<OrderRow, 'id' | 'status' | 'amount_paise' | 'currency' | 'razorpay_order_id' | 'razorpay_payment_id'>;
 type Schema = {
   public: {
-    Tables: { checkout_orders: { Row: OrderRow; Insert: Draft; Update: Partial<OrderRow>; Relationships: [] } };
+    Tables: { checkout_orders: { Row: OrderRow; Insert: Draft & { status?: string }; Update: Partial<OrderRow>; Relationships: [] } };
     Views: Record<never, never>;
     Functions: {
       checkout_dashboard_summary: { Args: Record<never, never>; Returns: Record<string, number> };
@@ -92,6 +92,24 @@ function checkoutResponse(order: Order, key: string) {
     currency: order.currency, status: order.status, key };
 }
 
+async function saveCheckoutDetails(db: Database, body: Record<string, unknown>) {
+  const draft = validateCheckout(body);
+  const { data: inserted, error } = await db.from(orders)
+    .upsert({ ...draft, status: 'details_saved' }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+  ensureDatabase(error);
+
+  let order = inserted;
+  if (!order) {
+    const { data, error } = await db.from(orders)
+      .update(draft).eq('id', draft.id).eq('status', 'details_saved').select().maybeSingle();
+    ensureDatabase(error);
+    order = data;
+  }
+  if (!order) throw new RequestError(409, 'Payment is already being prepared for these details.');
+  await syncOrderSheet(order, 'Awaiting payment');
+  return { checkoutId: order.id, status: 'details_saved' };
+}
+
 async function startCheckout(db: Database, body: Record<string, unknown>) {
   const draft = validateCheckout(body);
   const publicKey = secret('RAZORPAY_KEY_ID');
@@ -106,17 +124,20 @@ async function startCheckout(db: Database, body: Record<string, unknown>) {
   if (!inserted) {
     const { data: existing, error } = await db.from(orders).select('*').eq('id', draft.id).maybeSingle();
     ensureDatabase(error);
-    if (!existing || !(Object.keys(draft) as (keyof Draft)[]).every(key =>
+    if (!existing || (existing.status !== 'details_saved' && !(Object.keys(draft) as (keyof Draft)[]).every(key =>
       JSON.stringify(draft[key]) === JSON.stringify(existing[key])
-    )) {
+    ))) {
       throw new RequestError(409, 'The order details have changed. Reopen checkout to start again.');
     }
     if (existing.razorpay_order_id) return checkoutResponse(existing, publicKey);
+    if (existing.status !== 'details_saved' && existing.status !== 'setup_failed') {
+      throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
+    }
     const { data: reservation, error: reservationError } = await db.from(orders)
-      .update({ status: 'creating' }).eq('id', draft.id).eq('status', 'setup_failed').select('id').maybeSingle();
+      .update({ ...draft, status: 'creating' }).eq('id', draft.id).eq('status', existing.status).select().maybeSingle();
     ensureDatabase(reservationError);
     if (!reservation) throw new RequestError(409, 'This checkout is already being prepared. Try again shortly.');
-    sheetOrder = existing;
+    sheetOrder = reservation;
   }
 
   try {
@@ -305,6 +326,7 @@ export async function handleRequest(request: Request) {
       const rawBody = await readBody(request);
       if (route === 'razorpay-webhook') return respond(await receiveWebhook(request, rawBody));
       if (route === 'owner-login') return respond(await signInOwner(parseBody(rawBody)));
+      if (route === 'checkout-details') return respond(await saveCheckoutDetails(client(), parseBody(rawBody)));
       if (route === 'checkout') return respond(await startCheckout(client(), parseBody(rawBody)));
       if (route === 'verify') return respond(await verifyPayment(client(), parseBody(rawBody)));
     }

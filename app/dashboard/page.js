@@ -10,6 +10,7 @@ import DashboardOverview, { DashboardCard, DashboardIcon } from './overview';
 const statusLabels = {
   paid: 'Paid',
   pending: 'Awaiting payment',
+  details_saved: 'Details saved',
   setup_failed: 'Setup failed',
   creating: 'Preparing',
 };

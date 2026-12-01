@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { commerceConfigured, createCheckout, loadRazorpay, localPayment, storePendingPayment, verifyCheckout } from './commerce';
+import { commerceConfigured, createCheckout, loadRazorpay, localPayment, saveCheckoutDetails, storePendingPayment, verifyCheckout } from './commerce';
 import { deliveryAreas, deliverySchedules, fruits, orderSchedules, plans, priceLabel, storageKey, testPaymentPrice } from './menu';
 import DeliveryLocation from './delivery-location';
 
@@ -20,6 +20,9 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   const [confirmation, setConfirmation] = useState(request.pending ?? null);
   const [error, setError] = useState('');
   const [location, setLocation] = useState(null);
+  const [detailsStatus, setDetailsStatus] = useState('');
+  const formRef = useRef(null);
+  const saveTimer = useRef(null);
   const successTitle = useRef(null);
   const currentAttempt = useRef(null);
   const working = useRef(false);
@@ -39,6 +42,64 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   useEffect(() => {
     if (confirmation && !busy) successTitle.current?.focus();
   }, [confirmation, busy]);
+
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
+
+  function readDraft(form, pin = location) {
+    const fields = new FormData(form);
+    const selectedProduct = fields.get('product') ?? product;
+    return {
+      product: selectedProduct,
+      frequency: fields.get('frequency'),
+      fruits: !testPayment && selectedProduct !== 'water' ? request.fruits : [],
+      name: fields.get('name').trim(),
+      email: fields.get('email').trim(),
+      phone: fields.get('phone').trim(),
+      address: fields.get('address').trim(),
+      deliveryArea: fields.get('delivery-area'),
+      deliveryLocation: pin,
+    };
+  }
+
+  function getAttempt(signature) {
+    let attempt = currentAttempt.current;
+    if (!attempt || (attempt.paymentRequested && attempt.signature !== signature)) {
+      attempt = { id: crypto.randomUUID(), signature };
+      currentAttempt.current = attempt;
+    }
+    return attempt;
+  }
+
+  function scheduleDetailsSave(pin = location) {
+    clearTimeout(saveTimer.current);
+    if (testPayment || !commerceConfigured || working.current) return;
+    saveTimer.current = setTimeout(() => {
+      const form = formRef.current;
+      if (!form?.matches(':valid') || working.current) return;
+      const draft = readDraft(form, pin);
+      if (draft.address.length < 8) return;
+      const signature = JSON.stringify(draft);
+      const attempt = getAttempt(signature);
+      if (attempt.paymentRequested || attempt.queuedSignature === signature) return;
+      if (attempt.savedSignature === signature && !attempt.queuedSignature) return;
+      attempt.queuedSignature = signature;
+      setDetailsStatus('Saving your details…');
+      attempt.saving = (attempt.saving ?? Promise.resolve()).then(async () => {
+        if (attempt.queuedSignature !== signature || attempt.paymentRequested) return;
+        try {
+          if (attempt.savedSignature !== signature) {
+            await saveCheckoutDetails({ ...draft, checkoutId: attempt.id });
+            attempt.savedSignature = signature;
+          }
+          if (attempt.queuedSignature === signature) setDetailsStatus('Details saved. Awaiting payment.');
+        } catch {
+          if (attempt.queuedSignature === signature) setDetailsStatus('Couldn’t save your details yet. Checkout will try again.');
+        } finally {
+          if (attempt.queuedSignature === signature) attempt.queuedSignature = null;
+        }
+      });
+    }, 650);
+  }
 
   function finish() {
     working.current = false;
@@ -64,26 +125,16 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
   async function submitPayment(event) {
     event.preventDefault();
     if (working.current || (!testPayment && !commerceConfigured)) return;
+    clearTimeout(saveTimer.current);
+    const draft = readDraft(event.currentTarget);
+    const signature = JSON.stringify(draft);
+    const attempt = getAttempt(signature);
+    attempt.signature = signature;
+    attempt.paymentRequested = true;
     working.current = true;
     setError('');
     setPhase('preparing');
-    const fields = new FormData(event.currentTarget);
-    const draft = {
-      product,
-      frequency: fields.get('frequency'),
-      fruits: customBowl ? request.fruits : [],
-      name: fields.get('name').trim(),
-      email: fields.get('email').trim(),
-      phone: fields.get('phone').trim(),
-      address: fields.get('address').trim(),
-      deliveryArea: fields.get('delivery-area'),
-      deliveryLocation: location,
-    };
-    const signature = JSON.stringify(draft);
-    if (currentAttempt.current?.signature !== signature) {
-      currentAttempt.current = { signature, id: crypto.randomUUID() };
-    }
-    const checkoutId = currentAttempt.current.id;
+    const checkoutId = attempt.id;
     const dialog = dialogRef.current;
 
     function reopen() {
@@ -92,8 +143,9 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
     }
 
     try {
+      await attempt.saving;
       const order = testPayment
-        ? currentAttempt.current.order ?? await localPayment('create', { checkoutId })
+        ? attempt.order ?? await localPayment('create', { checkoutId })
         : await createCheckout({ ...draft, checkoutId });
       if (order.checkoutId !== checkoutId || order.currency !== 'INR' || order.amount !== price * 100) {
         throw new Error('The price has changed. Reload the page before checking out.');
@@ -109,7 +161,7 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
       if (order.status !== 'pending' || !order.orderId || !order.key) {
         throw new Error('The checkout order could not be prepared.');
       }
-      if (testPayment) currentAttempt.current.order = order;
+      if (testPayment) attempt.order = order;
       const Razorpay = await loadRazorpay();
 
       let paymentReceived = false;
@@ -192,8 +244,8 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
         ) : (
           <>
             <h2 id="dialog-title">{testPayment ? `${priceLabel(price)} payment test` : 'Your first delivery'}</h2>
-            <p className="dialog-intro">{testPayment ? 'Use sample delivery details, then complete the payment in Razorpay.' : 'Choose a plan and enter your delivery details.'}</p>
-            <form className="checkout-form" onSubmit={submitPayment}>
+            <p className="dialog-intro">{testPayment ? 'Use sample delivery details, then complete the payment in Razorpay.' : 'Choose a plan and enter your delivery details. We save the completed form before payment.'}</p>
+            <form ref={formRef} className="checkout-form" onSubmit={submitPayment} onChange={() => scheduleDetailsSave()}>
               <div className="checkout-body">
                 <div className="checkout-plan">
                   {!testPayment && (
@@ -255,13 +307,17 @@ export default function SubscriptionDialog({ dialogRef, request, onClose }) {
                       <label htmlFor="customer-address">Delivery address</label>
                       <textarea id="customer-address" name="address" autoComplete="street-address" placeholder="Door number, street and landmark" rows="2" minLength={8} maxLength={400} required />
                     </div>
-                    <DeliveryLocation location={location} setLocation={setLocation} />
+                    <DeliveryLocation location={location} setLocation={pin => {
+                      setLocation(pin);
+                      scheduleDetailsSave(pin);
+                    }} />
                   </div>
                 </fieldset>
               </div>
               <div className="checkout-actions">
                 <div>
                   <p className="form-note">{paymentNote}</p>
+                  <div role="status" className="location-status">{detailsStatus}</div>
                   {error && <p className="form-error" role="alert">{error}</p>}
                 </div>
                 <button className="button button-primary checkout-submit" type="submit" disabled={busy || (!testPayment && !commerceConfigured)}>

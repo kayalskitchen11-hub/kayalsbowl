@@ -63,7 +63,7 @@ Apply the Supabase migrations before deploying the updated Edge Function and sto
 
 4. Apply the Supabase migrations and deploy the updated `kayalsbowl` Edge Function. The first checkout creates the **Kayalsbowl orders** tab automatically. Use filter views to sort the tab while keeping its stored row numbers fixed. If you already created a tab with that name manually, use a fresh spreadsheet for the integration.
 
-The first valid checkout submission writes an **Awaiting payment** row. After Razorpay confirms capture, the row shows **Paid**, the capture time and the payment reference. Keep the `payment.captured` webhook enabled so it can retry a failed sheet update. The localhost-only ₹1 test bypasses the order sheet.
+Checkout automatically saves the completed form after a short pause, before customers click Pay. Edits to the same checkout update its **Awaiting payment** row. After Razorpay confirms capture, the row shows **Paid**, the capture time and the payment reference. Keep the `payment.captured` webhook enabled so it can retry a failed sheet update. The localhost-only ₹1 test bypasses the order sheet.
 
 ## Test a live ₹1 payment locally
 
