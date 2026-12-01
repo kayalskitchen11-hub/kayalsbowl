@@ -1,11 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { Calendar03Icon, Logout01Icon, PackageOpenIcon, RefreshIcon, Store01Icon } from '@hugeicons/core-free-icons';
+import { useCallback, useRef, useState } from 'react';
+import { Calendar03Icon, DashboardSquare01Icon, Logout01Icon, Menu01Icon, PackageOpenIcon, RefreshIcon,
+  Settings02Icon, ShoppingBag01Icon, Store01Icon, UserCircleIcon, UserGroupIcon } from '@hugeicons/core-free-icons';
 import Brand from '../brand';
 import { commerceConfigured, loadDashboard, signInOwner } from '../commerce';
 import { deliveryPinLink, fruits, orderSchedules, plans } from '../menu';
 import DashboardOverview, { DashboardCard, DashboardIcon } from './overview';
+import { CustomersPanel, OwnerAvatar, OwnerProfile, OwnerSettings } from './owner-panels';
+import AnimatedContent from './react-bits/AnimatedContent';
 
 const statusLabels = {
   paid: 'Paid',
@@ -17,6 +20,50 @@ const statusLabels = {
 const initialFilter = { status: 'all', page: 1, days: 30 };
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const orderDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+const views = [
+  { id: 'overview', label: 'Overview', title: 'Sales overview', icon: DashboardSquare01Icon },
+  { id: 'orders', label: 'Orders', title: 'Orders', icon: ShoppingBag01Icon },
+  { id: 'customers', label: 'Customers', title: 'Customers', icon: UserGroupIcon },
+  { id: 'profile', label: 'Profile', title: 'Your profile', icon: UserCircleIcon },
+  { id: 'settings', label: 'Settings', title: 'Settings', icon: Settings02Icon },
+];
+
+function DashboardSidebar({ view, profile, onView, onSignOut, loading }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <aside className="dashboard-sidebar" data-expanded={expanded}>
+      <DashboardCard className="sidebar-panel">
+        <div className="sidebar-header">
+          <Brand href="/" />
+          <button className="dashboard-action sidebar-toggle" type="button" aria-expanded={expanded}
+            aria-controls="owner-navigation" onClick={() => setExpanded(!expanded)}>
+            <DashboardIcon icon={Menu01Icon} size={18} /> Menu
+          </button>
+        </div>
+        <div className="sidebar-content" id="owner-navigation">
+          <nav aria-label="Dashboard views" className="sidebar-views">
+            {views.map(item => (
+              <button key={item.id} type="button" aria-current={view === item.id ? 'page' : undefined} onClick={() => {
+                onView(item.id);
+                setExpanded(false);
+              }}>
+                <DashboardIcon icon={item.icon} size={19} /> {item.label}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-account">
+            <div className="sidebar-profile"><OwnerAvatar profile={profile} />
+              <div><strong>{profile.name || 'Store owner'}</strong><small>{profile.email}</small></div></div>
+            <a className="dashboard-action" href="/"><DashboardIcon icon={Store01Icon} size={17} /> Storefront</a>
+            <button className="dashboard-action" type="button" onClick={onSignOut} disabled={loading}>
+              <DashboardIcon icon={Logout01Icon} size={17} /> Sign out
+            </button>
+          </div>
+        </div>
+      </DashboardCard>
+    </aside>
+  );
+}
 
 function OrderTable({ orders }) {
   return (
@@ -64,14 +111,22 @@ export default function Dashboard() {
   const [view, setView] = useState('overview');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const headingRef = useRef(null);
 
-  function signOut() {
+  const signOut = useCallback(() => {
     setToken('');
     setResult(null);
     setFilter(initialFilter);
     setView('overview');
     setError('');
-  }
+    setNotice('');
+  }, []);
+
+  const sessionExpired = useCallback(message => {
+    signOut();
+    setError(message);
+  }, [signOut]);
 
   async function signIn(event) {
     event.preventDefault();
@@ -79,6 +134,7 @@ export default function Dashboard() {
     const form = event.currentTarget;
     const fields = new FormData(form);
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       const session = await signInOwner(fields.get('email').trim(), fields.get('password'));
@@ -109,24 +165,22 @@ export default function Dashboard() {
   }
 
   const pageCount = result && Math.max(1, Math.ceil(result.count / result.pageSize));
+  const activeView = views.find(item => item.id === view);
+  const profile = result?.profile ?? {};
   return (
-    <div className="dashboard-shell">
-      <div className="dashboard-frame">
-        <header className="dashboard-header">
-          <Brand href="/" />
-          {token && (
-            <nav className="dashboard-nav" aria-label="Dashboard views">
-              <button type="button" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>Overview</button>
-              <button type="button" aria-pressed={view === 'orders'} onClick={() => setView('orders')}>Orders</button>
-              <a href="/"><DashboardIcon icon={Store01Icon} size={16} /> Storefront</a>
-            </nav>
-          )}
-          {token
-            ? <button className="dashboard-action dashboard-signout" type="button" onClick={signOut} disabled={loading}>
-                <DashboardIcon icon={Logout01Icon} size={18} /> Sign out
-              </button>
-            : <a className="dashboard-action" href="/"><DashboardIcon icon={Store01Icon} size={18} /> Storefront</a>}
-        </header>
+    <div className="dashboard-shell" data-signed-in={Boolean(token)}>
+      <div className="dashboard-frame" data-signed-in={Boolean(token)}>
+        {token ? (
+          <DashboardSidebar view={view} profile={profile} loading={loading} onSignOut={signOut} onView={next => {
+            setView(next);
+            requestAnimationFrame(() => headingRef.current?.focus());
+          }} />
+        ) : (
+          <header className="dashboard-header">
+            <Brand href="/" />
+            <a className="dashboard-action" href="/"><DashboardIcon icon={Store01Icon} size={18} /> Storefront</a>
+          </header>
+        )}
         <main className="dashboard-page">
           {!token ? (
             <>
@@ -142,6 +196,7 @@ export default function Dashboard() {
                     <input id="owner-password" name="password" type="password" autoComplete="current-password" required />
                   </fieldset>
                   {error && <p className="form-error" role="alert">{error}</p>}
+                  {notice && <p className="dashboard-success" role="status">{notice}</p>}
                   <button className="dashboard-action dashboard-action-primary form-submit" type="submit" disabled={loading || !commerceConfigured}>{loading ? 'Signing in…' : 'Sign in'}</button>
                 </form>
               </DashboardCard>
@@ -149,8 +204,8 @@ export default function Dashboard() {
           ) : (
             <div aria-busy={loading}>
               <div className="dashboard-page-heading">
-                <h1>{view === 'overview' ? 'Sales overview' : 'Orders'}</h1>
-                <div className="dashboard-toolbar">
+                <h1 ref={headingRef} tabIndex={-1}>{activeView.title}</h1>
+                {(view === 'overview' || view === 'orders') && <div className="dashboard-toolbar">
                   {view === 'overview' && (
                     <div className="dashboard-period">
                       <DashboardIcon icon={Calendar03Icon} size={18} />
@@ -165,10 +220,19 @@ export default function Dashboard() {
                   <button className="dashboard-action dashboard-action-primary" type="button" onClick={() => refreshDashboard(filter)} disabled={loading}>
                     <DashboardIcon icon={RefreshIcon} size={18} /> {loading ? 'Refreshing…' : 'Refresh'}
                   </button>
-                </div>
+                </div>}
               </div>
               {error && <p className="dashboard-error" role="alert">{error}</p>}
-              {view === 'overview' ? <DashboardOverview summary={result.summary} /> : (
+              <AnimatedContent key={view} trigger="mount" distance={7} initialOpacity={.86} duration={.22}>
+              {view === 'overview' && <DashboardOverview summary={result.summary} lifetime={result.lifetime} />}
+              {view === 'customers' && <CustomersPanel token={token} onExpired={sessionExpired} />}
+              {view === 'profile' && <OwnerProfile profile={profile} token={token} onExpired={sessionExpired}
+                onChange={next => setResult(current => current && { ...current, profile: next })} />}
+              {view === 'settings' && <OwnerSettings token={token} onExpired={sessionExpired} onReset={() => {
+                signOut();
+                setNotice('Password updated. Sign in with your new password.');
+              }} />}
+              {view === 'orders' && (
                 <DashboardCard className="dashboard-orders" role="region" aria-labelledby="dashboard-orders-title">
                   <div className="dashboard-order-header">
                     <h2 id="dashboard-orders-title">Order history</h2>
@@ -198,6 +262,7 @@ export default function Dashboard() {
                   )}
                 </DashboardCard>
               )}
+              </AnimatedContent>
             </div>
           )}
         </main>

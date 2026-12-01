@@ -10,6 +10,9 @@ const dashboardStatuses = ['pending', 'paid', 'details_saved', 'setup_failed', '
 const orders = 'checkout_orders';
 const requestLimits = {
   'owner-login': { hits: 10, seconds: 900 },
+  'owner-password': { hits: 5, seconds: 900 },
+  'owner-profile': { hits: 20, seconds: 60 },
+  'dashboard-customers': { hits: 30, seconds: 60 },
   'checkout-details': { hits: 45, seconds: 60 },
   checkout: { hits: 20, seconds: 60 },
   verify: { hits: 40, seconds: 60 },
@@ -36,6 +39,11 @@ type Schema = {
       checkout_dashboard_analytics: {
         Args: { period_days: number };
         Returns: Record<string, unknown>;
+      };
+      checkout_dashboard_lifetime: { Args: Record<never, never>; Returns: { customers: number; captured_paise: number } };
+      checkout_dashboard_customers: {
+        Args: { page_number: number; search_query: string };
+        Returns: { customers: Record<string, unknown>[]; count: number; pageSize: number };
       };
       consume_checkout_request: {
         Args: { bucket_key: string; max_hits: number; window_seconds: number };
@@ -296,6 +304,20 @@ function isOwner(user: User | null, owner: ReturnType<typeof ownerAccount>) {
   return Boolean(user?.email_confirmed_at && user.id === owner.id && user.email?.toLowerCase() === owner.email);
 }
 
+function ownerAuth() {
+  return createClient(secret('SUPABASE_URL'), secret('SUPABASE_ANON_KEY'), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }).auth;
+}
+
+function ownerProfile(user: User) {
+  return {
+    email: user.email,
+    name: typeof user.user_metadata?.display_name === 'string' ? user.user_metadata.display_name.slice(0, 80) : '',
+    lastSignIn: user.last_sign_in_at ?? null,
+  };
+}
+
 async function signInOwner(body: Record<string, unknown>) {
   const owner = ownerAccount();
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -305,25 +327,74 @@ async function signInOwner(body: Record<string, unknown>) {
     throw new RequestError(401, denied);
   }
 
-  const auth = createClient(secret('SUPABASE_URL'), secret('SUPABASE_ANON_KEY'), {
-    auth: { persistSession: false, autoRefreshToken: false },
-  }).auth;
+  const auth = ownerAuth();
   const { data, error } = await auth.signInWithPassword({ email, password });
   if (error?.status === 429) throw new RequestError(429, 'Too many sign-in attempts. Try again later.');
   if (error || !data.session || !isOwner(data.user, owner)) throw new RequestError(401, denied);
   return { access_token: data.session.access_token };
 }
 
-async function dashboard(request: Request, url: URL) {
+async function requireOwner(request: Request, db: Database) {
   const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new RequestError(401, 'Sign in to view the dashboard.');
-  const db = client();
   const owner = ownerAccount();
   const { data: { user }, error: authError } = await db.auth.getUser(token);
   if (authError || !user) throw new RequestError(401, 'Your session has expired. Please sign in again.');
   if (!isOwner(user, owner)) {
     throw new RequestError(403, 'This account does not have dashboard access.');
   }
+  return user;
+}
+
+async function updateOwnerProfile(request: Request, db: Database, body: Record<string, unknown>) {
+  const user = await requireOwner(request, db);
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name || name.length > 80) throw new RequestError(400, 'Enter a display name between 1 and 80 characters.');
+  const { data, error } = await db.auth.admin.updateUserById(user.id, { user_metadata: { display_name: name } });
+  if (error || !data.user) throw new RequestError(503, 'The profile could not be saved. Please try again.');
+  return { profile: ownerProfile(data.user) };
+}
+
+async function resetOwnerPassword(request: Request, db: Database, body: Record<string, unknown>) {
+  const user = await requireOwner(request, db);
+  const { currentPassword, newPassword } = body;
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 1024
+    || typeof newPassword !== 'string' || newPassword.length < 12 || new TextEncoder().encode(newPassword).length > 72
+    || currentPassword === newPassword) {
+    throw new RequestError(400, 'Use a different password with at least 12 characters and no more than 72 bytes.');
+  }
+  const owner = ownerAccount();
+  const auth = ownerAuth();
+  const fresh = await auth.signInWithPassword({ email: owner.email, password: currentPassword });
+  if (fresh.error?.status === 429) throw new RequestError(429, 'Too many password attempts. Try again later.');
+  if (fresh.error || !fresh.data.session || fresh.data.user?.id !== user.id || !isOwner(fresh.data.user, owner)) {
+    throw new RequestError(400, 'Your current password could not be verified.');
+  }
+  const change = await auth.updateUser({ password: newPassword, current_password: currentPassword });
+  if (change.error) {
+    await auth.signOut({ scope: 'local' });
+    if (change.error.status === 422) throw new RequestError(400, 'Choose a new password that meets the security requirements.');
+    throw new RequestError(503, 'The password could not be updated. Please try again.');
+  }
+  await auth.signOut({ scope: 'global' });
+  return { updated: true };
+}
+
+async function dashboardCustomers(request: Request, db: Database, body: Record<string, unknown>) {
+  await requireOwner(request, db);
+  const page = body.page;
+  const search = typeof body.search === 'string' ? body.search.trim() : '';
+  if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 10000 || search.length > 100) {
+    throw new RequestError(400, 'Invalid customer filters.');
+  }
+  const { data, error } = await db.rpc('checkout_dashboard_customers', { page_number: page, search_query: search });
+  ensureDatabase(error);
+  return data;
+}
+
+async function dashboard(request: Request, url: URL) {
+  const db = client();
+  const user = await requireOwner(request, db);
 
   const page = Number(url.searchParams.get('page') ?? '1');
   const status = url.searchParams.get('status') ?? 'all';
@@ -341,10 +412,11 @@ async function dashboard(request: Request, url: URL) {
   const analytics = range === null
     ? db.rpc('checkout_dashboard_summary')
     : db.rpc('checkout_dashboard_analytics', { period_days: days });
-  const [results, summary] = await Promise.all([query, analytics]);
+  const [results, summary, lifetime] = await Promise.all([query, analytics, db.rpc('checkout_dashboard_lifetime')]);
   ensureDatabase(results.error);
   ensureDatabase(summary.error);
-  return { orders: results.data ?? [], count: results.count ?? 0, pageSize, summary: summary.data };
+  ensureDatabase(lifetime.error);
+  return { orders: results.data ?? [], count: results.count ?? 0, pageSize, summary: summary.data, lifetime: lifetime.data, profile: ownerProfile(user) };
 }
 
 export async function handleRequest(request: Request) {
@@ -375,6 +447,9 @@ export async function handleRequest(request: Request) {
         await enforceRateLimit(db, request, route as keyof typeof requestLimits);
         const body = parseBody(await readBody(request));
         if (route === 'owner-login') return respond(await signInOwner(body));
+        if (route === 'owner-profile') return respond(await updateOwnerProfile(request, db, body));
+        if (route === 'owner-password') return respond(await resetOwnerPassword(request, db, body));
+        if (route === 'dashboard-customers') return respond(await dashboardCustomers(request, db, body));
         if (route === 'checkout-details') return respond(await saveCheckoutDetails(db, body));
         if (route === 'checkout') return respond(await startCheckout(db, body));
         if (route === 'verify') return respond(await verifyPayment(db, body));

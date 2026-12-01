@@ -1,13 +1,15 @@
 'use client';
 
 import { createElement, useEffect, useRef } from 'react';
-import { ShoppingBag01Icon, CheckmarkCircle02Icon, Wallet01Icon } from '@hugeicons/core-free-icons';
+import { ShoppingBag01Icon, CheckmarkCircle02Icon, UserGroupIcon, Wallet01Icon } from '@hugeicons/core-free-icons';
 import SpotlightCard from './react-bits/SpotlightCard';
+import CountUp from './react-bits/CountUp';
 
 const formatMoney = new Intl.NumberFormat('en-IN', {
-  style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2,
+  style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
 const shortDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const axisMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 });
 const planLabels = [
   ['bowl', 'Fruit bowl', 'violet'],
   ['duo', 'Fresh Duo', 'jade'],
@@ -34,7 +36,8 @@ function MetricCard({ title, value, note, icon, tone }) {
         <span className="metric-icon"><DashboardIcon icon={icon} size={23} /></span>
         <h2>{title}</h2>
       </div>
-      <p className="metric-value">{value}</p>
+      <p className="metric-value">{typeof value === 'number'
+        ? <CountUp to={value} duration={.58} trigger="load" separator="," /> : value}</p>
       <p className="metric-note">{note}</p>
     </DashboardCard>
   );
@@ -95,7 +98,13 @@ function PaymentChart({ total, paid, pending }) {
   );
 }
 
-function drawTrend(canvas, days) {
+const orderSeries = [
+  { key: 'total', label: 'Orders', color: '#6554d9' },
+  { key: 'paid', label: 'Paid orders', color: '#208e75' },
+];
+const earningsSeries = [{ key: 'captured_paise', label: 'Captured payments', color: '#208e75' }];
+
+function drawTrend(canvas, days, series) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (!width || !height) return;
@@ -106,11 +115,17 @@ function drawTrend(canvas, days) {
   if (!chart) return;
   chart.scale(ratio, ratio);
 
-  const xMin = 8;
   const yMin = 12;
   const xMax = width - 8;
   const yMax = height - 16;
-  const ceiling = Math.max(3, Math.ceil(Math.max(0, ...days.map(day => day.total)) / 3) * 3);
+  const maximum = Math.max(0, ...days.flatMap(day => series.map(({ key }) => day[key] ?? 0)));
+  const ceiling = Math.max(3, Math.ceil(maximum / 3) * 3);
+  const earnings = series === earningsSeries;
+  const scaleLabel = value => earnings ? axisMoney.format(value / 100) : String(value);
+  chart.font = '11px "DM Sans", sans-serif';
+  chart.fillStyle = '#58677b';
+  chart.textBaseline = 'middle';
+  const xMin = Math.max(26, Math.ceil(chart.measureText(scaleLabel(ceiling)).width) + 15);
   const x = index => xMin + (xMax - xMin) * index / Math.max(1, days.length - 1);
   const y = count => yMax - (yMax - yMin) * count / ceiling;
 
@@ -122,70 +137,75 @@ function drawTrend(canvas, days) {
     chart.moveTo(xMin, lineY);
     chart.lineTo(xMax, lineY);
     chart.stroke();
+    if (maximum) chart.fillText(scaleLabel(index * ceiling / 3), 5, lineY);
   }
-  if (!days.some(day => day.total > 0)) return;
+  if (!maximum) return;
 
   chart.setLineDash([]);
   chart.lineJoin = 'round';
   chart.lineCap = 'round';
   chart.lineWidth = 2.5;
-  for (const [key, color] of [['total', '#6554d9'], ['paid', '#208e75']]) {
+  for (const { key, color } of series) {
     chart.strokeStyle = color;
     chart.beginPath();
     days.forEach((day, index) => {
-      if (index === 0) chart.moveTo(x(index), y(day[key]));
-      else chart.lineTo(x(index), y(day[key]));
+      if (index === 0) chart.moveTo(x(index), y(day[key] ?? 0));
+      else chart.lineTo(x(index), y(day[key] ?? 0));
     });
     chart.stroke();
   }
 }
 
-function OrderTrend({ days, total, paid }) {
+function TrendChart({ id, title, days, series, summary, empty }) {
   const canvas = useRef(null);
   useEffect(() => {
     const element = canvas.current;
-    const draw = () => drawTrend(element, days);
+    const draw = () => drawTrend(element, days, series);
     const observer = new ResizeObserver(draw);
     observer.observe(element);
     draw();
     return () => observer.disconnect();
-  }, [days]);
+  }, [days, series]);
 
   const markers = days.length > 1
-    ? [0, Math.round((days.length - 1) / 2), days.length - 1].map(index => days[index].day)
+    ? [...new Set([0, Math.round((days.length - 1) / 2), days.length - 1])].map(index => days[index].day)
     : days.map(day => day.day);
 
   return (
-    <DashboardCard className="dashboard-chart" role="region" aria-labelledby="orders-trend-title">
-      <div className="chart-header"><h2 id="orders-trend-title">Order activity</h2></div>
+    <DashboardCard className="dashboard-chart" role="region" aria-labelledby={id}>
+      <div className="chart-header"><h2 id={id}>{title}</h2></div>
       <div className="trend-legend">
-        <span><i className="chart-dot" data-series="orders" />Orders</span>
-        <span><i className="chart-dot" data-series="paid" />Paid orders</span>
+        {series.map(({ key, label, color }) => <span key={key}><i className="chart-dot" style={{ background: color }} />{label}</span>)}
       </div>
       <div className="trend-plot">
-        <canvas ref={canvas} role="img" aria-label={`Daily order activity. ${total} orders, including ${paid} paid.`} />
-        {total === 0 && <p className="chart-empty">No orders in this period</p>}
+        <canvas ref={canvas} role="img" aria-label={summary} />
+        {empty && <p className="chart-empty">{empty}</p>}
       </div>
       <div className="trend-axis">{markers.map(day => <span key={day}>{shortDate.format(new Date(`${day}T00:00:00Z`))}</span>)}</div>
     </DashboardCard>
   );
 }
 
-export default function DashboardOverview({ summary }) {
+export default function DashboardOverview({ summary, lifetime }) {
   const { total, paid, pending, captured_paise, products, daily = [] } = summary;
   const paidShare = total ? Math.round(paid / total * 100) : 0;
   return (
     <>
       <section className="dashboard-metrics" aria-label="Order summary">
+        <MetricCard title="Total earnings" value={lifetime ? formatMoney.format(lifetime.captured_paise / 100) : '—'}
+          note={`${formatMoney.format(captured_paise / 100)} in this period`} icon={Wallet01Icon} tone="jade" />
         <MetricCard title="Total orders" value={total} note={`${pending} awaiting payment`} icon={ShoppingBag01Icon} tone="violet" />
-        <MetricCard title="Paid orders" value={paid} note={total ? `${paidShare}% of orders paid` : 'No orders yet'} icon={CheckmarkCircle02Icon} tone="jade" />
-        <MetricCard title="Captured payments" value={formatMoney.format(captured_paise / 100)}
-          note={`From ${paid} paid ${paid === 1 ? 'order' : 'orders'}`} icon={Wallet01Icon} tone="peach" />
+        <MetricCard title="Paid orders" value={paid} note={total ? `${paidShare}% of orders paid` : 'No orders yet'} icon={CheckmarkCircle02Icon} tone="peach" />
+        <MetricCard title="Customers" value={lifetime?.customers ?? '—'} note="Unique checkout emails" icon={UserGroupIcon} tone="blue" />
       </section>
       <section className="dashboard-charts" aria-label="Order analytics">
+        <TrendChart id="earnings-trend-title" title="Earnings over time" days={daily} series={earningsSeries}
+          summary={`Daily captured payments, totaling ${formatMoney.format(captured_paise / 100)} in this period.`}
+          empty={!captured_paise && 'No captured payments in this period'} />
+        <TrendChart id="orders-trend-title" title="Order activity" days={daily} series={orderSeries}
+          summary={`Daily order activity. ${total} orders, including ${paid} paid.`} empty={!total && 'No orders in this period'} />
         <ProductChart products={products} />
         <PaymentChart total={total} paid={paid} pending={pending} />
-        <OrderTrend days={daily} total={total} paid={paid} />
       </section>
     </>
   );

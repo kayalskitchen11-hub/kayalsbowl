@@ -49,6 +49,11 @@ export async function localPayment(operation, body) {
 
 export const loadDashboard = (token, { status, page, days }) =>
   request(`/functions/v1/kayalsbowl/dashboard?${new URLSearchParams({ status, page, days })}`, { token });
+export const loadDashboardCustomers = (token, { page, search }) =>
+  request('/functions/v1/kayalsbowl/dashboard-customers', { token, body: { page, search } });
+export const updateOwnerProfile = (token, name) => request('/functions/v1/kayalsbowl/owner-profile', { token, body: { name } });
+export const resetOwnerPassword = (token, currentPassword, newPassword) =>
+  request('/functions/v1/kayalsbowl/owner-password', { token, body: { currentPassword, newPassword } });
 
 export async function signInOwner(email, password) {
   const result = await request('/functions/v1/kayalsbowl/owner-login', {
