@@ -46,7 +46,7 @@ The Next.js storefront and owner dashboard are exported as a static site. A Supa
 
 4. Open [the storefront](http://localhost:3000), choose a pricing card and use Razorpay's test checkout. Open [the owner dashboard](http://localhost:3000/dashboard/) and confirm the order includes the customer details, selected fruits and captured payment. Test a dismissed checkout and confirm a successful payment still reaches the dashboard if the customer closes the browser before confirmation.
 
-Checkout collects a single payment for the first delivery. Customers can choose a 2-day trial, weekly delivery or monthly delivery. The 2-day trial begins with the first delivery at the regular first-delivery price. Confirm the prices in `supabase/functions/_shared/catalog.js` before deploying a live build. Deploy the storefront and Edge Function together if the catalogue prices change.
+Checkout collects one payment for 2 trial, 7 weekly or 30 monthly deliveries. The selected product’s per-delivery price is multiplied by the delivery count, then 18% GST is added. Prices and the checkout pricing version are defined in `supabase/functions/_shared/catalog.js`. Update the version when changing pricing and deploy the storefront and Edge Function together.
 
 Apply the Supabase migrations before deploying the updated Edge Function and storefront. New checkout forms collect a delivery area and let customers attach an optional OpenStreetMap pin from browser geolocation. Existing fortnightly orders stay readable in the dashboard.
 

@@ -90,10 +90,11 @@ function OrderTable({ orders }) {
               <td role="cell">
                 <span className="dashboard-cell-label" aria-hidden="true">Plan</span>
                 <strong>{plans[order.product].name}</strong>
-                <small>{orderSchedules[order.frequency]}</small>
+                <small>{orderSchedules[order.frequency]}{order.delivery_count ? ` · ${order.delivery_count} deliveries` : ''}</small>
                 {order.fruits.length > 0 && <small>{fruits.filter(fruit => order.fruits.includes(fruit.id)).map(fruit => fruit.name).join(', ')}</small>}
               </td>
-              <td role="cell"><span className="dashboard-cell-label" aria-hidden="true">Amount</span>{money.format(order.amount_paise / 100)}</td>
+              <td role="cell"><span className="dashboard-cell-label" aria-hidden="true">Amount</span>{money.format(order.amount_paise / 100)}
+                {typeof order.gst_paise === 'number' && <small>Includes {money.format(order.gst_paise / 100)} GST</small>}</td>
               <td role="cell"><span className="dashboard-cell-label" aria-hidden="true">Payment</span><span className="payment-status" data-status={order.status}>{statusLabels[order.status]}</span>
                 {order.razorpay_payment_id && <small>{order.razorpay_payment_id}</small>}</td>
             </tr>

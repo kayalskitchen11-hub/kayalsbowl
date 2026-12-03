@@ -18,8 +18,11 @@ const requestLimits = {
   verify: { hits: 40, seconds: 60 },
 };
 type Draft = ReturnType<typeof validateCheckout>;
-type OrderRow = Omit<Draft, 'phone'> & {
+type OrderRow = Omit<Draft, 'phone' | 'delivery_count' | 'subtotal_paise' | 'gst_paise'> & {
   phone: string | null;
+  delivery_count: number | null;
+  subtotal_paise: number | null;
+  gst_paise: number | null;
   created_at: string;
   paid_at: string | null;
   status: string;
@@ -406,7 +409,7 @@ async function dashboard(request: Request, url: URL) {
   }
   const from = (page - 1) * pageSize;
   let query = db.from(orders)
-    .select('id, created_at, customer_name, email, phone, delivery_address, delivery_area, delivery_latitude, delivery_longitude, product, frequency, fruits, amount_paise, status, razorpay_payment_id', { count: 'exact' })
+    .select('id, created_at, customer_name, email, phone, delivery_address, delivery_area, delivery_latitude, delivery_longitude, product, frequency, fruits, delivery_count, amount_paise, gst_paise, status, razorpay_payment_id', { count: 'exact' })
     .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + pageSize - 1);
   if (status !== 'all') query = query.eq('status', status);
   const analytics = range === null

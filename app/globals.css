@@ -283,6 +283,10 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 11px 20px; margin-top: 16px; }
 
 .pricing { padding-bottom: 32px; }
+.pricing-schedule { margin: 0 0 24px; text-align: center; }
+.pricing-schedule legend { margin-inline: auto; }
+.pricing-schedule .pricing-schedule-options { display: flex; justify-content: center; flex-wrap: wrap; }
+.pricing-schedule-options label { min-height: 44px; padding-inline: 13px; }
 .price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .price-card {
   display: flex; flex-direction: column; min-width: 0; overflow: hidden;
@@ -298,10 +302,11 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .price-card-content { flex: 1; display: flex; flex-direction: column; padding: clamp(18px, 2.3vw, 30px); }
 .price-card h3 { font-size: clamp(1.4rem, 2.1vw, 1.9rem); line-height: 1.1; letter-spacing: -.04em; }
 .price-card p { margin: 8px 0 18px; color: var(--muted); }
-.price-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: auto 0 18px; color: var(--muted); }
+.price-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: auto 0 0; color: var(--muted); }
 .price-line strong { font-size: clamp(2rem, 3.4vw, 2.85rem); line-height: 1; color: var(--ink); letter-spacing: -.05em; }
 .price-line del { color: #586149; }
 .price-line span { font-size: .875rem; }
+.price-card .price-tax { font-size: .875rem; margin-top: 5px; }
 .price-card .button { min-height: 46px; width: 100%; padding: 9px 16px; }
 .test-price-card { flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-top: 18px; padding: clamp(18px, 2vw, 26px); }
 .test-price-card p { margin: 5px 0 0; }
@@ -326,9 +331,14 @@ fieldset { margin: 16px 0 0; padding: 0; border: 0; }
 .checkout-plan fieldset { min-inline-size: 0; }
 .checkout-plan .frequency-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .checkout-plan .frequency-options label { min-height: 40px; padding: 6px; background: #fbf8ed; font-size: .875rem; }
+.checkout-plan .frequency-options small { display: block; color: var(--muted); }
 .checkout-plan .frequency-options label:has(:checked) { background: #e1e8c7; }
 .checkout-plan .frequency-options label:has([value="trial"]) { grid-column: 1 / -1; }
-.trial-note { margin-top: 8px; color: var(--muted); font-size: .875rem; }
+.checkout-price-breakdown { display: grid; gap: 5px; margin: 13px 0 0; color: var(--muted); font-size: .875rem; }
+.checkout-price-breakdown > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 14px; }
+.checkout-price-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.checkout-price-breakdown .checkout-total { margin-top: 4px; padding-top: 8px; border-top: 1px solid #d8dfb7; color: var(--ink); font-weight: 700; }
+.checkout-total dd { font: 600 1.45rem/1 var(--serif); }
 .checkout-details { margin: 0; min-inline-size: 0; }
 .checkout-details legend { margin-bottom: 10px; font: 600 1.35rem/1.2 var(--serif); }
 .checkout-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 12px; }

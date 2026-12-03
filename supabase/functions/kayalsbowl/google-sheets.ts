@@ -12,12 +12,13 @@ const columns = [
   ['Paid at (IST)', 175], ['Razorpay payment ID', 195], ['Delivery map pin', 220],
 ] as const;
 
-type SheetOrder = Omit<ReturnType<typeof validateCheckout>, 'phone'> & {
+type SheetOrder = Omit<ReturnType<typeof validateCheckout>, 'phone' | 'delivery_count' | 'subtotal_paise' | 'gst_paise'> & {
   phone: string | null;
   created_at: string;
   paid_at: string | null;
   razorpay_payment_id: string | null;
   google_sheet_row: number;
+  delivery_count: number | null;
 };
 type ServiceAccount = { client_email: string; private_key: string; private_key_id?: string };
 type Cell = { userEnteredValue?: { stringValue?: string; numberValue?: number; formulaValue?: string } };
@@ -149,10 +150,11 @@ export async function syncOrderSheet(order: SheetOrder, status: 'Awaiting paymen
       const { values } = await request('/values/' + address);
       if (values?.[0]?.[0] && values[0][0] !== order.id) throw error;
     }
+    const schedule = orderSchedules[order.frequency as keyof typeof orderSchedules];
     const details = [
       text(order.id), date(order.created_at), text(order.customer_name), text(order.phone), text(order.email),
       text(order.delivery_area), text(order.delivery_address), text(plans[order.product].name),
-      text(orderSchedules[order.frequency as keyof typeof orderSchedules]),
+      text(order.delivery_count ? `${schedule} · ${order.delivery_count} deliveries` : schedule),
       text(fruits.filter(fruit => order.fruits.includes(fruit.id)).map(fruit => fruit.name).join(', ')),
       number(order.amount_paise / 100),
       { userEnteredValue: { formulaValue: `=IF(ISNUMBER(M${row}),"Paid","Awaiting payment")` } },

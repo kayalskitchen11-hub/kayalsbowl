@@ -33,7 +33,7 @@ export default function Home() {
     }
   }, []);
 
-  function openPlan(event, product, testPayment = false) {
+  function openPlan(event, product, testPayment = false, schedule) {
     trigger.current = event.currentTarget;
     const saved = testPayment ? null : getSavedPlan();
     const savedProduct = Object.hasOwn(plans, saved?.product) ? saved.product : 'duo';
@@ -43,7 +43,7 @@ export default function Home() {
       setRequest({
         product: product || savedProduct,
         testPayment,
-        frequency: Object.hasOwn(deliverySchedules, saved?.frequency) ? saved.frequency : emptyRequest.frequency,
+        frequency: schedule ?? (Object.hasOwn(deliverySchedules, saved?.frequency) ? saved.frequency : emptyRequest.frequency),
         fruits: testPayment ? [] : selection,
         name: saved?.name,
         email: saved?.email,

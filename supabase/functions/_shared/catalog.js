@@ -13,11 +13,11 @@ export const fruits = [
 export const plans = {
   bowl: { name: 'Fruit Bowl', price: 149, description: 'Your choice of fruit in a single bowl.' },
   water: { name: 'Citrus Mint Detox Water', price: 59, description: 'Lime, cucumber and mint in chilled infused water.' },
-  duo: { name: 'The Fresh Duo', price: 179, description: 'A fruit bowl and citrus mint water together.' },
+  duo: { name: 'The Fresh Duo', price: 250, description: 'A fruit bowl and citrus mint water together.' },
 };
 
-export const priceLabel = price => `₹${price}`;
-export const regularDuoPrice = plans.bowl.price + plans.water.price;
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+export const priceLabel = price => rupees.format(price);
 export const deliveryAreas = ['Vandalur', 'Ambattur', 'Avadi', 'Madhuravoyal'];
 export const deliveryPinLink = (latitude, longitude) => typeof latitude === 'number' && typeof longitude === 'number'
   ? `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=17/${latitude}/${longitude}`
@@ -30,3 +30,14 @@ export const deliverySchedules = {
 };
 
 export const orderSchedules = { ...deliverySchedules, fortnightly: 'Fortnightly' };
+
+export const gstPercent = 18;
+export const checkoutPricingVersion = '2026-12-03';
+export const deliveryCounts = { trial: 2, weekly: 7, monthly: 30 };
+
+export function checkoutQuote(product, schedule) {
+  const deliveryCount = deliveryCounts[schedule];
+  const subtotalPaise = plans[product].price * 100 * deliveryCount;
+  const gstPaise = Math.round(subtotalPaise * gstPercent / 100);
+  return { deliveryCount, subtotalPaise, gstPaise, totalPaise: subtotalPaise + gstPaise };
+}

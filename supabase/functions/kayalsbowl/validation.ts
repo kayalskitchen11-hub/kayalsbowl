@@ -1,4 +1,4 @@
-import { deliveryAreas, deliverySchedules, fruits, plans } from '../_shared/catalog.js';
+import { checkoutPricingVersion, checkoutQuote, deliveryAreas, deliverySchedules, fruits, plans } from '../_shared/catalog.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderId = /^order_[A-Za-z0-9]{8,40}$/;
@@ -6,7 +6,7 @@ const paymentId = /^pay_[A-Za-z0-9]{8,40}$/;
 const hash = /^[0-9a-f]{64}$/i;
 const fruitIds = fruits.map(({ id }) => id);
 const checkoutFields = new Set([
-  'checkoutId', 'checkoutToken', 'product', 'frequency', 'fruits', 'name', 'email', 'phone', 'address', 'deliveryArea', 'deliveryLocation',
+  'checkoutId', 'checkoutToken', 'pricingVersion', 'product', 'frequency', 'fruits', 'name', 'email', 'phone', 'address', 'deliveryArea', 'deliveryLocation',
 ]);
 
 export class RequestError extends Error {
@@ -38,6 +38,9 @@ function isCoordinate(value: unknown, limit: number): value is number {
 export function validateCheckout(body: Record<string, unknown>) {
   if (Object.keys(body).some(field => !checkoutFields.has(field))) {
     throw new RequestError(400, 'The checkout request contains an unsupported field.');
+  }
+  if (body.pricingVersion !== checkoutPricingVersion) {
+    throw new RequestError(409, 'Pricing has been updated. Reload the page to see the current totals.');
   }
   const id = body.checkoutId;
   const product = body.product as keyof typeof plans;
@@ -74,9 +77,11 @@ export function validateCheckout(body: Record<string, unknown>) {
     throw new RequestError(400, 'The delivery pin is invalid. Try updating or removing it.');
   }
 
+  const quote = checkoutQuote(product, frequency);
   return {
     id, product, frequency, fruits: fruitIds.filter(fruit => chosenFruits.includes(fruit)),
-    customer_name, email, phone, delivery_address, amount_paise: plans[product].price * 100,
+    customer_name, email, phone, delivery_address, amount_paise: quote.totalPaise,
+    delivery_count: quote.deliveryCount, subtotal_paise: quote.subtotalPaise, gst_paise: quote.gstPaise,
     delivery_area: deliveryArea,
     delivery_latitude: typeof latitude === 'number' ? latitude : null,
     delivery_longitude: typeof longitude === 'number' ? longitude : null,
